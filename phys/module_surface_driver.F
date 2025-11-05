@@ -17,7 +17,8 @@ CONTAINS
      &          ,seaice_snowdepth_opt,seaice_snowdepth_max            &
      &          ,seaice_snowdepth_min,tice2tsk_if2cold                &
      &          ,ifndalbsi, ifndicedepth, ifndsnowsi                  &
-     &          ,isltyp,itimestep,julian_in,ivgtyp,lowlyr,mavail,rmol &
+     &          ,isltyp,itimestep,julian_in,ivgtyp,urban_vegetation   &
+     &          ,lowlyr,mavail,rmol &
      &          ,num_soil_layers,p8w,pblh,pi_phy,pshltr,fm,fhh,psih   &
      &          ,psim,p_phy,q10,q2,qfx,qsfc,qshltr,qz0                &
      &          ,raincv,rho,sfcevp,sfcexc,sfcrunoff ,acrunoff         &
@@ -269,7 +270,7 @@ CONTAINS
      &          ,urban_map_fbd                                        & !multi-layer urban
      &          ,urban_map_zgrd                                       & !multi-layer urban
      &          ,num_urban_hi                                         & !multi-layer urban
-     &          ,use_wudapt_lcz                                       & !wudapt
+     &          ,use_wudapt_lcz,use_lcz_interpolation                 & !wudapt
      &          ,tsk_rural                                            & !multi-layer urban
      &          ,trb_urb4d,tw1_urb4d,tw2_urb4d,tgb_urb4d              & !multi-layer urban
      &          ,tlev_urb3d,qlev_urb3d                                & !multi-layer urban
@@ -285,14 +286,23 @@ CONTAINS
      &          ,sfrv_urb3d,lfrv_urb3d                               & !multi-layer urban GRZ
      &          ,dgr_urb3d,dg_urb3d                                   & !multi-layer urb;:an GRZ
      &          ,lfr_urb3d,lfg_urb3d                                 & !multi-layer urban GRZ
+     &          ,tgv_urb4d,sfgv_urb3d,lfgv_urb3d,qg_urb4d             & !GARDEN
+     &          ,tmr_11,tmr_12,tmr_13,tmr_21,tmr_22,tmr_23            & ! WRF COMFORT
+     &          ,comf_10,comf_50,comf_90,hist_comf,num_urban_ncomf    & ! WRF COMFORT
      &          ,swddir,swddif                                        & !gl
      &          ,lp_urb2d,hi_urb2d,lb_urb2d,hgt_urb2d                 & !multi-layer urban
+     &          ,LAI_TREE_URB2D,FRC_TREE_URB2D                        & !CROCUS
+     &          ,PV_FRAC_ROOF_URB2D                & !CROCUS
+     &          ,GR_FRAC_ROOF_URB2D                & !CROCUS
+     &          ,GR_FRAC_GROUND_URB2D        & !CROCUS
      &          ,mh_urb2d,stdh_urb2d,lf_urb2d                         &           
      &          ,a_u_bep,a_v_bep,a_t_bep,a_q_bep                      &
      &          ,b_u_bep,b_v_bep,b_t_bep,b_q_bep                      &
      &          ,sf_bep,vl_bep                                        &
      &          ,a_e_bep,b_e_bep,dlg_bep                              &
-     &          ,dl_u_bep                                             &                          
+     &          ,dl_u_bep,BW_URB2D,SW_URB2D                           &                          
+     &          ,T2G_URB2D                                            &
+     &          ,T2VEG_URB2D                                            &
      &          ,tsk_save                                             & !for fractional seaice
      &          ,cldfra                                               & !ssib
      &          ,sf_surface_mosaic,mosaic_cat,mosaic_cat_index                                    & !danli mosaic
@@ -361,6 +371,10 @@ CONTAINS
    USE module_sf_noahdrv                           ! danli mosaic, the " ,only : lsm " needs to be deleted 
    USE module_sf_noahlsm,   only : LCZ_1,LCZ_2,LCZ_3,LCZ_4,LCZ_5,LCZ_6,LCZ_7,LCZ_8,LCZ_9,LCZ_10,LCZ_11
    USE module_sf_noahmpdrv, only : noahmplsm, noahmp_urban
+   USE NOAHMP_TABLES, ONLY: ISICE_TABLE, CO2_TABLE, O2_TABLE, DEFAULT_CROP_TABLE, ISCROP_TABLE, ISURBAN_TABLE, NATURAL_TABLE, &
+                             LCZ_1_TABLE,LCZ_2_TABLE,LCZ_3_TABLE,LCZ_4_TABLE,LCZ_5_TABLE,LCZ_6_TABLE,LCZ_7_TABLE,LCZ_8_TABLE,  &
+                             LCZ_9_TABLE,LCZ_10_TABLE,LCZ_11_TABLE
+
    USE module_sf_noahmp_groundwater
    USE module_sf_noah_seaice_drv
 #ifdef WRF_USE_CLM
@@ -628,6 +642,7 @@ CONTAINS
 
    INTEGER, DIMENSION( ims:ime , jms:jme ), INTENT(INOUT )::  ISLTYP
    INTEGER, DIMENSION( ims:ime , jms:jme ), INTENT(INOUT)::   IVGTYP
+   INTEGER, DIMENSION( ims:ime , jms:jme ), INTENT(INOUT)::   URBAN_VEGETATION
    INTEGER, DIMENSION( ims:ime , jms:jme ), INTENT(IN )::   LOWLYR
    INTEGER, INTENT(IN )::   IFSNOW
    INTEGER, INTENT(IN )::   ISFFLX
@@ -953,6 +968,7 @@ CONTAINS
    INTEGER , INTENT(IN)        ::     urban_map_zgrd
    INTEGER, INTENT(IN )::   NUM_URBAN_HI
    INTEGER, INTENT(IN )::   use_wudapt_lcz
+   INTEGER, INTENT(IN )::   use_lcz_interpolation
    REAL, OPTIONAL, DIMENSION( ims:ime,                     jms:jme ), INTENT(INOUT) :: tsk_rural
    REAL, OPTIONAL, DIMENSION( ims:ime, 1:urban_map_zrd, jms:jme ), INTENT(INOUT) :: trb_urb4d
    REAL, OPTIONAL, DIMENSION( ims:ime, 1:urban_map_zwd, jms:jme ), INTENT(INOUT) :: tw1_urb4d
@@ -990,12 +1006,37 @@ CONTAINS
    REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_urban_ndm, jms:jme ),INTENT(INOUT) :: dg_urb3d !GRZ
    REAL, OPTIONAL, DIMENSION( ims:ime, 1:urban_map_zdf, jms:jme ),INTENT(INOUT) :: lfr_urb3d !GRZ
    REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_urban_ndm, jms:jme ),INTENT(INOUT) :: lfg_urb3d !GRZ
+   REAL, OPTIONAL, DIMENSION( ims:ime, 1:urban_map_gd, jms:jme ), INTENT(INOUT) :: tgv_urb4d !GARDEN
+   REAL, OPTIONAL, DIMENSION( ims:ime, 1:urban_map_gd, jms:jme ), INTENT(INOUT) :: qg_urb4d !GARDEN
+   REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_urban_ndm, jms:jme ), INTENT(INOUT) :: sfgv_urb3d !GARDEN
+   REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_urban_ndm, jms:jme ), INTENT(INOUT) :: lfgv_urb3d !GARDEN
    REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_urban_hi, jms:jme ), INTENT(IN)  :: hi_urb2d  !urban
+   real,optional,dimension( ims:ime, jms:jme ), INTENT(INOUT) ::tmr_11
+   real,optional,dimension( ims:ime, jms:jme ), INTENT(INOUT) ::tmr_12
+   real,optional,dimension( ims:ime, jms:jme ), INTENT(INOUT) ::tmr_13
+   real,optional,dimension( ims:ime, jms:jme ), INTENT(INOUT) ::tmr_21
+   real,optional,dimension( ims:ime, jms:jme ), INTENT(INOUT) ::tmr_22
+   real,optional,dimension( ims:ime, jms:jme ), INTENT(INOUT) ::tmr_23
+   real,optional,dimension( ims:ime, jms:jme ), INTENT(INOUT) ::comf_10
+   real,optional,dimension( ims:ime, jms:jme ), INTENT(INOUT) ::comf_50
+   real,optional,dimension( ims:ime, jms:jme ), INTENT(INOUT) ::comf_90
+   real,optional,dimension( ims:ime,1:num_urban_ncomf, jms:jme ), INTENT(INOUT) :: hist_comf
+   INTEGER , INTENT(IN)        ::     num_urban_ncomf
+
    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN)  :: lp_urb2d  !urban
    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN)  :: lb_urb2d  !urban
    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN)  :: hgt_urb2d !urban
+!CROCUS
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN)  :: LAI_TREE_URB2D !urban
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN)  :: FRC_TREE_URB2D !urban
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN)  :: PV_FRAC_ROOF_URB2D !urban
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN)  :: GR_FRAC_ROOF_URB2D !urban
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN)  :: GR_FRAC_GROUND_URB2D !urban
+!CROCUS
+   
    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN)  :: mh_urb2d  !urban
    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN)  :: stdh_urb2d!urban
+
    REAL, OPTIONAL, DIMENSION( ims:ime, 4, jms:jme ), INTENT(IN)  :: lf_urb2d  !urban
    REAL, OPTIONAL, DIMENSION( ims:ime, kms:kme, jms:jme ), INTENT(INOUT) ::a_u_bep   !Implicit momemtum component X-direction
    REAL, OPTIONAL, DIMENSION( ims:ime, kms:kme, jms:jme ), INTENT(INOUT) ::a_v_bep   !Implicit momemtum component Y-direction
@@ -1011,7 +1052,10 @@ CONTAINS
    REAL, OPTIONAL, DIMENSION( ims:ime, kms:kme, jms:jme ), INTENT(INOUT) ::dlg_bep   !Height above ground
    REAL, OPTIONAL, DIMENSION( ims:ime, kms:kme, jms:jme ), INTENT(INOUT) ::sf_bep  !Fraction air at the face of grid cell
    REAL, OPTIONAL, DIMENSION( ims:ime, kms:kme, jms:jme ), INTENT(INOUT) ::dl_u_bep  !Length scale
-
+   real,optional,dimension( ims:ime, jms:jme ), INTENT(INOUT) :: BW_URB2D
+   real,optional,dimension( ims:ime, jms:jme ), INTENT(INOUT) :: SW_URB2D
+   real,optional,dimension( ims:ime, jms:jme ), INTENT(INOUT) :: T2G_URB2D
+   real,optional,dimension( ims:ime, jms:jme ), INTENT(INOUT) :: T2VEG_URB2D
 !  arguments for Ocean Mixed Layer Model
    REAL, DIMENSION( ims:ime , jms:jme ), OPTIONAL, INTENT(INOUT )::   TML, T0ML, HML, H0ML, HUML, HVML
    REAL, DIMENSION( ims:ime , jms:jme ), OPTIONAL, INTENT(IN    )::   F, TMOML
@@ -2746,7 +2790,12 @@ CONTAINS
                 trv_urb4d,qr_urb4d,qgr_urb3d,tgr_urb3d,         & !GRZ
                 drain_urb4d,draingr_urb3d,sfrv_urb3d,           & !GRZ
                 lfrv_urb3d,dgr_urb3d,dg_urb3d,lfr_urb3d,lfg_urb3d,& !GRZ
+                tgv_urb4d,sfgv_urb3d,lfgv_urb3d,qg_urb4d,             & !GARDEN
                 lp_urb2d,hi_urb2d,lb_urb2d,hgt_urb2d,           & !H multi-layer urban
+                LAI_TREE_URB2D,FRC_TREE_URB2D,                        & !CROCUS
+                PV_FRAC_ROOF_URB2D,                & !CROCUS
+                GR_FRAC_ROOF_URB2D,                & !CROCUS
+                GR_FRAC_GROUND_URB2D,        & !CROCUS
                 mh_urb2d,stdh_urb2D,lf_urb2d,                   & !SLUCM
                 th_phy,rho,p_phy,ust,                           & !I multi-layer urban
                 gmt,julday,xlong,xlat,                          & !I multi-layer urban
@@ -2805,10 +2854,21 @@ CONTAINS
                    ime, jms, jme, kms, kme, kts, kte)
                end if
 
+!                  if(i_start(ij).lt.45.and.i_end(ij).gt.45)then
+!                  if(j_start(ij).lt.45.and.j_end(ij).gt.45)then
+!!         write(*,*)'prima di lsm'
+!         write(*,*)'frc_tree',frc_tree_urb2d(85,125)
+!         write(*,*)'pv_frac',pv_frac_roof_urb2d(85,125)
+!         write(*,*)'gr_frac',gr_frac_roof_urb2d(85,125)
+!         write(*,*)'gr_frac_garden',gr_frac_ground_urb2d(85,125)
+!                  endif
+!                  endif
+
                CALL lsm(dz8w,qv_curr,p8w,t_phy,tsk,                 &
                 hfx,qfx,lh,grdflx,qgh,gsw,swdown,swddir,swddif,     &
                 glw,smstav,smstot,    &
-                sfcrunoff,udrunoff,ivgtyp,isltyp,isurban,isice,vegfra,        &
+                sfcrunoff,udrunoff,ivgtyp,urban_vegetation,     &
+                isltyp,isurban,isice,vegfra,        &
                 albedo,albbck,znt,z0, tmn,xland,xice,emiss, embck,    &
                 snowc,qsfc,rainbl,                              &
                 mminlu,                                         &
@@ -2878,17 +2938,31 @@ CONTAINS
                 trv_urb4d,qr_urb4d,qgr_urb3d,tgr_urb3d,         & !GRZ
                 drain_urb4d,draingr_urb3d,sfrv_urb3d,           & !GRZ
                 lfrv_urb3d,dgr_urb3d,dg_urb3d,lfr_urb3d,lfg_urb3d,& !GRZ
+                tgv_urb4d,sfgv_urb3d,lfgv_urb3d,qg_urb4d,             & !GARDEN
+                tmr_11,tmr_12,tmr_13,tmr_21,tmr_22,tmr_23,      & !WRF COMFORT
+                comf_10,comf_50,comf_90,                        &
+                hist_comf,num_urban_ncomf,                      &
+                history_interval,                               &
                 lp_urb2d,hi_urb2d,lb_urb2d,hgt_urb2d,           & !H multi-layer urban
+                LAI_TREE_URB2D,FRC_TREE_URB2D,                        & !CROCUS
+                PV_FRAC_ROOF_URB2D,                & !CROCUS
+                GR_FRAC_ROOF_URB2D,                & !CROCUS
+                GR_FRAC_GROUND_URB2D,        & !CROCUS
                 mh_urb2d,stdh_urb2D,lf_urb2d,                   & !SLUCM
                 th_phy,rho,p_phy,ust,                           & !I multi-layer urban
                 gmt,julday,xlong,xlat,                          & !I multi-layer urban
                 a_u_bep,a_v_bep,a_t_bep,a_q_bep,                & !O multi-layer urban
                 a_e_bep,b_u_bep,b_v_bep,                        & !O multi-layer urban
                 b_t_bep,b_q_bep,b_e_bep,dlg_bep,                & !O multi-layer urban
-                dl_u_bep,sf_bep,vl_bep                          & !O multi-layer urban
+                dl_u_bep,sf_bep,vl_bep,BW_URB2D,SW_URB2D,        & !O multi-layer urban
+                T2G_URB2D,                                       &
+                T2VEG_URB2D                                       &
 #ifdef WRF_HYDRO
                 ,sfcheadrt,INFXSRT, soldrain                    &
 #endif
+!LANDUSEF
+                ,landusef,nlcat,iswater &
+!LANDUSEF
                 ,SDA_HFX, SDA_QFX, HFX_BOTH, QFX_BOTH, QNORM, fasdas    &
                 ,RS,XLAIDYN,IRRIGATION_CHANNEL)
          ENDIF
@@ -3012,11 +3086,15 @@ CONTAINS
              IVGTYP(I,J) == LCZ_3      .or. IVGTYP(I,J) == LCZ_4 .or. IVGTYP(I,J) == LCZ_5 .or. &
              IVGTYP(I,J) == LCZ_6      .or. IVGTYP(I,J) == LCZ_7 .or. IVGTYP(I,J) == LCZ_8 .or. &
              IVGTYP(I,J) == LCZ_9      .or. IVGTYP(I,J) == LCZ_10 .or. IVGTYP(I,J) == LCZ_11 )THEN
-            T2(I,J)   = TH_PHY(i,1,j)/((1.E5/PSFC(I,J))**RCP) !urban
+            !T2(I,J)   = TH_PHY(i,1,j)/((1.E5/PSFC(I,J))**RCP) !urban
+            T2(I,J)   = FRC_URB2D(I,J)*T2G_URB2D(I,J)+(1.-FRC_URB2D(I,J))*T2VEG_URB2D(I,J) !urban
             TH2(I,J) = TH_PHY(i,1,j) !urban
             Q2(I,J)   = qv_curr(i,1,j)  !urban
             U10(I,J)  = U_phy(I,1,J)                       !urban
             V10(I,J)  = V_phy(I,1,J)                       !urban
+           ELSE
+                 T2VEG_URB2D(I,J)=1.e20
+                 T2G_URB2D(I,J)=1.e20
            END IF                                             !urban
          ENDDO                                                !urban
        ENDDO                                                  !urban
@@ -3114,7 +3192,7 @@ CONTAINS
          CALL wrf_debug(100,'in NOAHMP DRV')
          CALL noahmplsm(ITIMESTEP,       YR, JULIAN_IN,   COSZEN, XLAT,XLONG, &
 	           DZ8W,     DTBL,      DZS,     NUM_SOIL_LAYERS,         DX, &
-		 IVGTYP,   ISLTYP,   VEGFRA,   SHDMAX,       TMN,             &
+		 IVGTYP,URBAN_VEGETATION,   ISLTYP,   VEGFRA,   SHDMAX,       TMN,             &
 		  XLAND,     XICE,     XICE_THRESHOLD,   CROPCAT,             &
                PLANTING,  HARVEST,SEASON_GDD,                               &
                   IDVEG, IOPT_CRS, IOPT_BTR, IOPT_RUN,  IOPT_SFC,   IOPT_FRZ, &
@@ -3170,12 +3248,13 @@ CONTAINS
 
          IF(SF_URBAN_PHYSICS > 0 ) THEN  !urban
          
-	   call noahmp_urban (sf_urban_physics,     NUM_SOIL_LAYERS,     IVGTYP,ITIMESTEP,  & ! IN : Model configuration 
+	   call noahmp_urban (sf_urban_physics,     NUM_SOIL_LAYERS,   DZS, TSK,       TSLB,    SMOIS,  &
+                             IVGTYP,      ITIMESTEP,                                        & ! IN : Model configuration 
                                DTBL,         COSZEN,     XLAT_URB2D,                        & ! IN : Time/Space-related
                               T_PHY,        QV_CURR,          U_PHY,      V_PHY,   SWDOWN,  & ! IN : Forcing
                              SWDDIR,         SWDDIF,                                        &
 		                GLW,            P8W,         RAINBL,       DZ8W,      ZNT,  & ! IN : Forcing
-                                TSK,            HFX,            QFX,         LH,   GRDFLX,  & ! IN/OUT : LSM 
+                                HFX,            QFX,         LH,   GRDFLX,  & ! IN/OUT : LSM 
 		             ALBEDO,          EMISS,           QSFC,                        & ! IN/OUT : LSM 
                             ids,ide,        jds,jde,        kds,kde,                        &
                             ims,ime,        jms,jme,        kms,kme,                        &
@@ -3215,14 +3294,21 @@ CONTAINS
                           trv_urb4d,       qr_urb4d,      qgr_urb3d,  tgr_urb3d,            & !GRZ
                         drain_urb4d,  draingr_urb3d,     sfrv_urb3d, lfrv_urb3d,            & !GRZ
                           dgr_urb3d,       dg_urb3d,      lfr_urb3d,  lfg_urb3d,            & !GRZ
-                           lp_urb2d,       hi_urb2d,       lb_urb2d,  hgt_urb2d,            & !H multi-layer urban
+                          tgv_urb4d,     sfgv_urb3d,     lfgv_urb3d,   qg_urb4d,            & !GARDEN
+                          tmr_11,tmr_12,tmr_13,tmr_21,tmr_22,tmr_23,                        &!WRF COMFORT
+                          comf_10,comf_50,comf_90,hist_comf,num_urban_ncomf,history_interval,& 
+                          lp_urb2d,       hi_urb2d,       lb_urb2d,  hgt_urb2d,            & !H multi-layer urban
+                          LAI_TREE_URB2D,FRC_TREE_URB2D,                        & !CROCUS
+                          PV_FRAC_ROOF_URB2D,                & !CROCUS
+                          GR_FRAC_ROOF_URB2D,                & !CROCUS
+                          GR_FRAC_GROUND_URB2D,        & !CROCUS
                            mh_urb2d,     stdh_urb2d,       lf_urb2d,                        & !SLUCM
                              th_phy,            rho,          p_phy,        ust,            & !I multi-layer urban
                                 gmt,         julday,          xlong,       xlat,            & !I multi-layer urban
                             a_u_bep,        a_v_bep,        a_t_bep,    a_q_bep,            & !O multi-layer urban
                             a_e_bep,        b_u_bep,        b_v_bep,                        & !O multi-layer urban
                             b_t_bep,        b_q_bep,        b_e_bep,    dlg_bep,            & !O multi-layer urban
-                           dl_u_bep,         sf_bep,         vl_bep)                          !O multi-layer urban
+                           dl_u_bep,         sf_bep,         vl_bep,   BW_URB2D, SW_URB2D,T2G_URB2D)                          !O multi-layer urban
 	 
 	 ENDIF 
 
@@ -3342,9 +3428,9 @@ CONTAINS
                    TH2(I,J) = T2(I,J)*(1.E5/PSFC(I,J))**RCP
 !             ELSEIF (IVGTYP(I,J) == ISURBAN .OR. IVGTYP(I,J) == ISICE .OR. FVEGXY(I,J) == 0.0 ) THEN
               ELSEIF( IVGTYP(I,J) == ISURBAN    .or. IVGTYP(I,J) == LCZ_1 .or. IVGTYP(I,J) == LCZ_2 .or. &
-                      IVGTYP(I,J) == LCZ_3      .or. IVGTYP(I,J) == LCZ_4 .or. IVGTYP(I,J) == LCZ_5 .or. &
-                      IVGTYP(I,J) == LCZ_6      .or. IVGTYP(I,J) == LCZ_7 .or. IVGTYP(I,J) == LCZ_8 .or. &
-                      IVGTYP(I,J) == LCZ_9      .or. IVGTYP(I,J) == LCZ_10 .or. IVGTYP(I,J) == LCZ_11 .or. &
+                      IVGTYP(I,J) == LCZ_3_table      .or. IVGTYP(I,J) == LCZ_4_table .or. IVGTYP(I,J) == LCZ_5_table .or. &
+                      IVGTYP(I,J) == LCZ_6_table      .or. IVGTYP(I,J) == LCZ_7_table .or. IVGTYP(I,J) == LCZ_8_table .or. &
+                      IVGTYP(I,J) == LCZ_9_table      .or. IVGTYP(I,J) == LCZ_10_table .or. IVGTYP(I,J) == LCZ_11_table .or. &
                      (IVGTYP(I,J) == ISICE .AND. XICE(I,J) .LT. XICE_THRESHOLD)) THEN
 
                    Q2(I,J)  = Q2MBXY(I,J)
@@ -3369,10 +3455,10 @@ CONTAINS
          IF(SF_URBAN_PHYSICS.eq.1) THEN
            DO j=j_start(ij),j_end(ij)                             !urban
              DO i=i_start(ij),i_end(ij)                           !urban
-               IF( IVGTYP(I,J) == ISURBAN    .or. IVGTYP(I,J) == LCZ_1 .or. IVGTYP(I,J) == LCZ_2 .or. &
-                   IVGTYP(I,J) == LCZ_3      .or. IVGTYP(I,J) == LCZ_4 .or. IVGTYP(I,J) == LCZ_5 .or. &
-                   IVGTYP(I,J) == LCZ_6      .or. IVGTYP(I,J) == LCZ_7 .or. IVGTYP(I,J) == LCZ_8 .or. &
-                   IVGTYP(I,J) == LCZ_9      .or. IVGTYP(I,J) == LCZ_10 .or. IVGTYP(I,J) == LCZ_11 )THEN
+               IF( IVGTYP(I,J) == ISURBAN    .or. IVGTYP(I,J) == LCZ_1_table .or. IVGTYP(I,J) == LCZ_2_table .or. &
+                   IVGTYP(I,J) == LCZ_3_table      .or. IVGTYP(I,J) == LCZ_4_table .or. IVGTYP(I,J) == LCZ_5_table .or. &
+                   IVGTYP(I,J) == LCZ_6_table      .or. IVGTYP(I,J) == LCZ_7_table .or. IVGTYP(I,J) == LCZ_8_table .or. &
+                   IVGTYP(I,J) == LCZ_9_table      .or. IVGTYP(I,J) == LCZ_10_table .or. IVGTYP(I,J) == LCZ_11_table )THEN
                  Q2(I,J)  = (FVEGXY(I,J)*Q2MVXY(I,J) + (1.-FVEGXY(I,J))*Q2MBXY(I,J))*(1.-FRC_URB2D(I,J)) +   &
                              Q2_URB2D(I,J)*FRC_URB2D(I,J)
                  T2(I,J)  = (FVEGXY(I,J)*T2MVXY(I,J) + (1.-FVEGXY(I,J))*T2MBXY(I,J))*(1.-FRC_URB2D(I,J)) +   &
@@ -3393,15 +3479,20 @@ CONTAINS
          IF((SF_URBAN_PHYSICS.eq.2).OR.(SF_URBAN_PHYSICS.eq.3)) THEN
            DO j=j_start(ij),j_end(ij)                             !urban
              DO i=i_start(ij),i_end(ij)                           !urban
-                IF( IVGTYP(I,J) == ISURBAN    .or. IVGTYP(I,J) == LCZ_1 .or. IVGTYP(I,J) == LCZ_2 .or. &
-                    IVGTYP(I,J) == LCZ_3      .or. IVGTYP(I,J) == LCZ_4 .or. IVGTYP(I,J) == LCZ_5 .or. &
-                    IVGTYP(I,J) == LCZ_6      .or. IVGTYP(I,J) == LCZ_7 .or. IVGTYP(I,J) == LCZ_8 .or. &
-                    IVGTYP(I,J) == LCZ_9      .or. IVGTYP(I,J) == LCZ_10 .or. IVGTYP(I,J) == LCZ_11 )THEN
-                T2(I,J)   = TH_PHY(i,1,j)/((1.E5/PSFC(I,J))**RCP) !urban
-                TH2(I,J) = TH_PHY(i,1,j) !urban
-                Q2(I,J)   = qv_curr(i,1,j)  !urban
-                U10(I,J)  = U_phy(I,1,J)                       !urban
-                V10(I,J)  = V_phy(I,1,J)                       !urban
+               IF( IVGTYP(I,J) == ISURBAN    .or. IVGTYP(I,J) == LCZ_1_table .or. IVGTYP(I,J) == LCZ_2_table .or. &
+                    IVGTYP(I,J) == LCZ_3_table      .or. IVGTYP(I,J) == LCZ_4_table .or. IVGTYP(I,J) == LCZ_5_table .or. &
+                    IVGTYP(I,J) == LCZ_6_table      .or. IVGTYP(I,J) == LCZ_7_table .or. IVGTYP(I,J) == LCZ_8_table .or. &
+                    IVGTYP(I,J) == LCZ_9_table      .or. IVGTYP(I,J) == LCZ_10_table .or. IVGTYP(I,J) == LCZ_11_table )THEN
+                !T2(I,J)   = TH_PHY(i,1,j)/((1.E5/PSFC(I,J))**RCP) !urban
+                 T2VEG_URB2D(I,J)  = FVEGXY(I,J)*T2MVXY(I,J) + (1.-FVEGXY(I,J))*T2MBXY(I,J)
+                 T2(I,J)=FRC_URB2D(I,J)*T2G_URB2D(I,J)+(1.-FRC_URB2D(I,J))*T2VEG_URB2D(I,J)
+                 TH2(I,J) = TH_PHY(i,1,j) !urban
+                 Q2(I,J)   = qv_curr(i,1,j)  !urban
+                 U10(I,J)  = U_phy(I,1,J)                       !urban
+                 V10(I,J)  = V_phy(I,1,J)                       !urban
+               ELSE
+                 T2VEG_URB2D(I,J)=1.e20
+                 T2G_URB2D(I,J)=1.e20
                END IF                                             !urban
              ENDDO                                                !urban
            ENDDO                                                  !urban

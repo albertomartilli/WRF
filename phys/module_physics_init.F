@@ -86,7 +86,8 @@ CONTAINS
                          APR_CAPMA,APR_CAPME,APR_CAPMI,          &
                          XICE,XICEM,VEGFRA,SNOW,CANWAT,SMSTAV,   &
                          SMSTOT, SFCRUNOFF,UDRUNOFF,GRDFLX,ACSNOW,&
-                         ACSNOM,IVGTYP,ISLTYP, SFCEVP, SMOIS,    &
+                         ACSNOM,IVGTYP,URBAN_VEGETATION,LANDMASK,&
+                         ISLTYP, SFCEVP, SMOIS,                  &
                          SH2O, SNOWH, SMFR3D,                    &  ! temporary
                          SNOALB,                                 &
                          DX,DY,DX2D,AREA2D,                      &
@@ -171,9 +172,12 @@ CONTAINS
                          TRV_URB4D,QR_URB4D,QGR_URB3D,TGR_URB3D,         & !GRZ
                          DRAIN_URB4D,DRAINGR_URB3D,SFRV_URB3D,           & !GRZ
                          LFRV_URB3D,DGR_URB3D,DG_URB3D,LFR_URB3D,LFG_URB3D,&!GRZ
+                         TGV_URB4D,SFGV_URB3D,LFGV_URB3D,QG_URB4D,& !GARDEN
+                         BW_URB2D,SW_URB2D,                      &
                          LP_URB2D,HI_URB2D,LB_URB2D,             & !Optional multi-layer urban
                          HGT_URB2D,MH_URB2D,STDH_URB2D,          & !Optional multi-layer urban
                          LF_URB2D,                               & !Optional multi-layer urban
+                         LAI_TREE_URB2D,FRC_TREE_URB2D,PV_FRAC_ROOF_URB2D,GR_FRAC_ROOF_URB2D,GR_FRAC_GROUND_URB2D,     & !CROCUS
                          A_U_BEP,A_V_BEP,A_T_BEP,A_Q_BEP,        & !Optional multi-layer urban
                          A_E_BEP,B_U_BEP,B_V_BEP,                & !Optional multi-layer urban
                          B_T_BEP,B_Q_BEP,B_E_BEP,DLG_BEP,        & !Optional multi-layer urban
@@ -376,6 +380,8 @@ CONTAINS
                                                          XICEM, &
                                                         VEGFRA, &
                                                         ACSNOM
+   INTEGER, DIMENSION( ims:ime, jms:jme ),INTENT(INOUT)::URBAN_VEGETATION
+   REAL,DIMENSION( ims:ime, jms:jme ),INTENT(INOUT)::LANDMASK
    REAL,    DIMENSION( ims:ime, jms:jme ), OPTIONAL, INTENT(INOUT) ::   rliq    
 
    REAL,    DIMENSION( ims:ime, jms:jme )                     , &
@@ -712,10 +718,23 @@ CONTAINS
    REAL, OPTIONAL, DIMENSION( ims:ime, 1:urban_map_zdf, jms:jme ),INTENT(INOUT) :: DG_URB3D !GRZ
    REAL, OPTIONAL, DIMENSION( ims:ime, 1:urban_map_zdf, jms:jme ),INTENT(INOUT) :: LFR_URB3D !GRZ
    REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_urban_ndm, jms:jme ), INTENT(INOUT) :: LFG_URB3D !GRZ
+   REAL, OPTIONAL, DIMENSION( ims:ime, 1:urban_map_gd, jms:jme ), INTENT(INOUT) :: TGV_URB4D !GARDEN
+   REAL, OPTIONAL, DIMENSION( ims:ime, 1:urban_map_gd, jms:jme ), INTENT(INOUT) :: QG_URB4D !GARDEN
+   REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_urban_ndm, jms:jme ), INTENT(INOUT) :: SFGV_URB3D !GARDEN
+   REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_urban_ndm, jms:jme ), INTENT(INOUT) :: LFGV_URB3D !GARDEN
    REAL, OPTIONAL, DIMENSION( ims:ime,1:num_urban_hi, jms:jme), INTENT(INOUT) :: HI_URB2D  !multi-layer UCM
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: BW_URB2D  !multi-layer UCM
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: SW_URB2D  !multi-layer UCM
    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: LP_URB2D  !multi-layer UCM
    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: LB_URB2D  !multi-layer UCM
    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: HGT_URB2D !multi-layer UCM
+   !CROCUS
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: LAI_TREE_URB2D !multi-layer UCM
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: FRC_TREE_URB2D !multi-layer UCM
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: PV_FRAC_ROOF_URB2D !multi-layer UCM
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: GR_FRAC_ROOF_URB2D !multi-layer UCM
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: GR_FRAC_GROUND_URB2D !multi-layer UCM
+   !CROCUS
    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: MH_URB2D  !SLUCM
    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: STDH_URB2D !SLUCM
    REAL, OPTIONAL, DIMENSION( ims:ime, 4, jms:jme ), INTENT(INOUT) :: LF_URB2D  !SLUCM 
@@ -1445,7 +1464,8 @@ CHARACTER(LEN=8) :: name
                 EXCH_H,VEGFRA,                                  &
                 SNOW,SNOWC, CANWAT,SMSTAV,                      &
                 SMSTOT, SFCRUNOFF,UDRUNOFF,ACSNOW,ACSNOM,       &
-                IVGTYP,ISLTYP,ISURBAN,SMOIS,SMFR3D,MAVAIL,      &
+                IVGTYP,URBAN_VEGETATION,LANDMASK,LU_INDEX,      &
+                ISLTYP,ISURBAN,SMOIS,SMFR3D,MAVAIL,      &
                 SNOWH,SH2O,SNOALB,FNDSOILW,FNDSNOWH,RDMAXALB,   &
 #if (NMM_CORE == 1)
                 Z0,XLAND,XICE,                                  &
@@ -1530,9 +1550,12 @@ CHARACTER(LEN=8) :: name
                 TRV_URB4D,QR_URB4D,QGR_URB3D,TGR_URB3D,         & !GRZ
                 DRAIN_URB4D,DRAINGR_URB3D,SFRV_URB3D,           & !GRZ
                 LFRV_URB3D,DGR_URB3D,DG_URB3D,LFR_URB3D,LFG_URB3D,&!GRZ
+                TGV_URB4D,SFGV_URB3D,LFGV_URB3D,QG_URB4D,& !GARDEN
+                BW_URB2D,SW_URB2D,                              &
                 LP_URB2D,HI_URB2D,LB_URB2D,                     & !Optional multi-layer urban
                 HGT_URB2D,MH_URB2D,STDH_URB2D,                  & !Optional multi-layer urban
                 LF_URB2D,                                       & !Optional multi-layer urban
+                LAI_TREE_URB2D,FRC_TREE_URB2D,PV_FRAC_ROOF_URB2D,GR_FRAC_ROOF_URB2D,GR_FRAC_GROUND_URB2D,     & !CROCUS
                 A_U_BEP,A_V_BEP,A_T_BEP,A_Q_BEP,                & !Optional multi-layer urban
                 A_E_BEP,B_U_BEP,B_V_BEP,                        & !Optional multi-layer urban
                 B_T_BEP,B_Q_BEP,B_E_BEP,DLG_BEP,                & !Optional multi-layer urban
@@ -2486,7 +2509,8 @@ CHARACTER(LEN=8) :: name
                 EXCH_H,VEGFRA,                                  &
                 SNOW,SNOWC, CANWAT,SMSTAV,                      &
                 SMSTOT, SFCRUNOFF,UDRUNOFF,ACSNOW,ACSNOM,       &
-                IVGTYP,ISLTYP,ISURBAN,SMOIS,SMFR3D,mavail,      &
+                IVGTYP,URBAN_VEGETATION,LANDMASK,LU_INDEX,      &
+                ISLTYP,ISURBAN,SMOIS,SMFR3D,mavail,      &
                 SNOWH,SH2O,SNOALB,FNDSOILW,FNDSNOWH,RDMAXALB,   &
 #if  ( NMM_CORE == 1 )
                 Z0,XLAND,XICE,DX,DY,                            &
@@ -2569,9 +2593,12 @@ CHARACTER(LEN=8) :: name
                 TRV_URB4D,QR_URB4D,QGR_URB3D,TGR_URB3D,         & !GRZ
                 DRAIN_URB4D,DRAINGR_URB3D,SFRV_URB3D,           & !GRZ
                 LFRV_URB3D,DGR_URB3D,DG_URB3D,LFR_URB3D,LFG_URB3D,&!GRZ
+                TGV_URB4D,SFGV_URB3D,LFGV_URB3D,QG_URB4D,& !GARDEN
+                BW_URB2D,SW_URB2D,                              &
                 LP_URB2D,HI_URB2D,LB_URB2D,                     & !Optional multi-layer urban
                 HGT_URB2D,MH_URB2D,STDH_URB2D,                  & !Optional multi-layer urban
                 LF_URB2D,                                       & !Optional multi-layer urban
+                LAI_TREE_URB2D,FRC_TREE_URB2D,PV_FRAC_ROOF_URB2D,GR_FRAC_ROOF_URB2D,GR_FRAC_GROUND_URB2D,     & !CROCUS
                 A_U_BEP,A_V_BEP,A_T_BEP,A_Q_BEP,                & !Optional multi-layer urban
                 A_E_BEP,B_U_BEP,B_V_BEP,                        & !Optional multi-layer urban
                 B_T_BEP,B_Q_BEP,B_E_BEP,DLG_BEP,                & !Optional multi-layer urban
@@ -2955,10 +2982,23 @@ CHARACTER(LEN=8) :: name
    REAL, OPTIONAL, DIMENSION( ims:ime, 1:urban_map_zdf, jms:jme ),INTENT(INOUT) :: DG_URB3D !GRZ
    REAL, OPTIONAL, DIMENSION( ims:ime, 1:urban_map_zdf, jms:jme ),INTENT(INOUT) :: LFR_URB3D !GRZ
    REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_urban_ndm, jms:jme ), INTENT(INOUT) :: LFG_URB3D !GRZ
+   REAL, OPTIONAL, DIMENSION( ims:ime, 1:urban_map_gd, jms:jme ), INTENT(INOUT) :: TGV_URB4D !GARDEN
+   REAL, OPTIONAL, DIMENSION( ims:ime, 1:urban_map_gd, jms:jme ), INTENT(INOUT) :: QG_URB4D !GARDEN
+   REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_urban_ndm, jms:jme ), INTENT(INOUT) :: SFGV_URB3D !GARDEN
+   REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_urban_ndm, jms:jme ), INTENT(INOUT) :: LFGV_URB3D !GARDEN
     REAL, OPTIONAL, DIMENSION( ims:ime,1:num_urban_hi, jms:jme ), INTENT(INOUT) :: HI_URB2D  !multi-layer UCM
+    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: BW_URB2D  !multi-layer UCM
+    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: SW_URB2D  !multi-layer UCM
     REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: LP_URB2D  !multi-layer UCM
     REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: LB_URB2D  !multi-layer UCM
     REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: HGT_URB2D !multi-layer UCM
+!CROCUS
+    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: LAI_TREE_URB2D !multi-layer UCM
+    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: FRC_TREE_URB2D !multi-layer UCM
+    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: PV_FRAC_ROOF_URB2D !multi-layer UCM
+    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: GR_FRAC_ROOF_URB2D !multi-layer UCM
+    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: GR_FRAC_GROUND_URB2D !multi-layer UCM
+!CROCUS
     REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: MH_URB2D !SLUCM
     REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: STDH_URB2D !SLUCM
     REAL, OPTIONAL, DIMENSION( ims:ime, 4, jms:jme ), INTENT(INOUT) :: LF_URB2D !SLUCM
@@ -3095,7 +3135,8 @@ CHARACTER(LEN=8) :: name
   REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_soil_layers*mosaic_cat, jms:jme ), INTENT(INOUT) :: TRL_URB3D_mosaic
   REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_soil_layers*mosaic_cat, jms:jme ), INTENT(INOUT) :: TBL_URB3D_mosaic
   REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_soil_layers*mosaic_cat, jms:jme ), INTENT(INOUT) :: TGL_URB3D_mosaic  
-   
+  INTEGER,DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: URBAN_VEGETATION
+  REAL,DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: LANDMASK,LU_INDEX 
   REAL :: xice_threshold   ! lake input
   REAL :: max_utype_urb2d   
   LOGICAL :: IPRINT
@@ -3104,6 +3145,7 @@ CHARACTER(LEN=8) :: name
 ! End of Noah-mosaic related variables 
 !-------------------------------------------------  
 
+  real veg_max
 ! IRRIGATION
   INTEGER,OPTIONAL,INTENT(OUT), DIMENSION( ims:ime,jms:jme):: irr_rand_field  
   INTEGER,OPTIONAL :: irr_ph,irr_freq  
@@ -3297,14 +3339,20 @@ CHARACTER(LEN=8) :: name
                      )
 
 
-!URBAN
           IF ((SF_URBAN_PHYSICS.eq.1).OR.(SF_URBAN_PHYSICS.EQ.2).OR.(SF_URBAN_PHYSICS.EQ.3)) THEN
-
              IF ( PRESENT( FRC_URB2D ) .AND. PRESENT( UTYPE_URB2D )) THEN
                 CALL urban_param_init(DZR,DZB,DZG,num_soil_layers,             & !urban
                                 sf_urban_physics,config_flags%use_wudapt_lcz)    !urban
                                
-                
+                IF(config_flags%use_lcz_interpolation.eq.1)then
+                CALL wudapt_interpolation(id,its,ite,jts,jte,ims,ime,jms,jme,kms,kme,         &
+                                          ids,ide,jds,jde,config_flags%ISWATER,config_flags%sf_surface_physics,  &
+                                          NLCAT,num_urban_hi,nurbm,                         &
+                                          LCZ_1,LCZ_2,LCZ_3,LCZ_4,LCZ_5,                   &
+                                          LCZ_6,LCZ_7,LCZ_8,LCZ_9,LCZ_10,LCZ_11,           &
+                                          BW_URB2D,HI_URB2D,SW_URB2D,HGT_URB2D,            &
+                                          FRC_URB2D,LANDUSEF,IVGTYP,LU_INDEX,URBAN_VEGETATION,LANDMASK,XLAND) 
+                ENDIF
                 CALL urban_var_init(ISURBAN,TSK,TSLB,TMN,IVGTYP,               & !urban
                               ims,ime,jms,jme,kms,kme,num_soil_layers,         & !urban
                               LCZ_1,LCZ_2,LCZ_3,LCZ_4,LCZ_5,                   &
@@ -3338,10 +3386,14 @@ CHARACTER(LEN=8) :: name
                               TRV_URB4D,QR_URB4D,QGR_URB3D,TGR_URB3D,          & !GRZ
                               DRAIN_URB4D,DRAINGR_URB3D,SFRV_URB3D,            & !GRZ
                               LFRV_URB3D,DGR_URB3D,DG_URB3D,LFR_URB3D,LFG_URB3D,&!GRZ
+                              TGV_URB4D,SFGV_URB3D,LFGV_URB3D,QG_URB4D,& !GARDEN
                               SMOIS,                                           & !GRZ
                               LP_URB2D,HI_URB2D,LB_URB2D,                      & !urban
                               HGT_URB2D,MH_URB2D,STDH_URB2D,                   & !urban
                               LF_URB2D,                                        & !urban
+!CROCUS                              
+                              LAI_TREE_URB2D,FRC_TREE_URB2D,PV_FRAC_ROOF_URB2D,GR_FRAC_ROOF_URB2D,GR_FRAC_GROUND_URB2D, & 
+!CROCUS
                               CMCR_URB2D,TGR_URB2D,TGRL_URB3D,SMR_URB3D,       & !urban
                               DRELR_URB2D,DRELB_URB2D,DRELG_URB2D,             & !urban
                               FLXHUMR_URB2D, FLXHUMB_URB2D, FLXHUMG_URB2D,     & !urban
@@ -3349,7 +3401,7 @@ CHARACTER(LEN=8) :: name
                               A_E_BEP,B_U_BEP,B_V_BEP,                         & !multi-layer urban
                               B_T_BEP,B_Q_BEP,B_E_BEP,DLG_BEP,                 & !multi-layer urban
                               DL_U_BEP,SF_BEP,VL_BEP,                          & !multi-layer urban
-                              FRC_URB2D, UTYPE_URB2D,config_flags%use_wudapt_lcz)  !urban
+                              FRC_URB2D, UTYPE_URB2D,config_flags%use_wudapt_lcz,BW_URB2D,SW_URB2D)  !urban
           
 
                max_utype_urb2d = maxval(UTYPE_URB2D)*1.0
@@ -3441,11 +3493,19 @@ CALL lsm_mosaic_init(IVGTYP,config_flags%ISWATER,config_flags%ISURBAN,config_fla
                      gecros_state                              & ! Optional gecros crop
 #endif
                      )
-
           IF ((SF_URBAN_PHYSICS.eq.1).OR.(SF_URBAN_PHYSICS.EQ.2).OR.(SF_URBAN_PHYSICS.EQ.3)) THEN
              IF ( PRESENT( FRC_URB2D ) .AND. PRESENT( UTYPE_URB2D )) THEN
                 CALL urban_param_init(DZR,DZB,DZG,num_soil_layers,                   & !urban
                                 sf_urban_physics,config_flags%use_wudapt_lcz)
+                IF(config_flags%use_lcz_interpolation.eq.1)then
+                CALL wudapt_interpolation(id,its,ite,jts,jte,ims,ime,jms,jme,kms,kme,         &
+                                          ids,ide,jds,jde,config_flags%ISWATER, config_flags%sf_surface_physics,           &
+                                          NLCAT,num_urban_hi,nurbm,                         &
+                                          LCZ_1_TABLE,LCZ_2_TABLE,LCZ_3_TABLE,LCZ_4_TABLE,LCZ_5_TABLE,                   &
+                                          LCZ_6_TABLE,LCZ_7_TABLE,LCZ_8_TABLE,LCZ_9_TABLE,LCZ_10_TABLE,LCZ_11_TABLE,           &
+                                          BW_URB2D,HI_URB2D,SW_URB2D,HGT_URB2D,            &
+                                          FRC_URB2D,LANDUSEF,IVGTYP,LU_INDEX,URBAN_VEGETATION,LANDMASK,XLAND)
+                ENDIF
                 CALL urban_var_init(ISURBAN,TSK,TSLB,TMN,IVGTYP,               & !urban
                               ims,ime,jms,jme,kms,kme,num_soil_layers,         & !urban
                               LCZ_1_TABLE,LCZ_2_TABLE,LCZ_3_TABLE,LCZ_4_TABLE, & !urban
@@ -3480,10 +3540,14 @@ CALL lsm_mosaic_init(IVGTYP,config_flags%ISWATER,config_flags%ISURBAN,config_fla
                               TRV_URB4D,QR_URB4D,QGR_URB3D,TGR_URB3D,          & !GRZ
                               DRAIN_URB4D,DRAINGR_URB3D,SFRV_URB3D,            & !GRZ
                               LFRV_URB3D,DGR_URB3D,DG_URB3D,LFR_URB3D,LFG_URB3D,&!GRZ
+                              TGV_URB4D,SFGV_URB3D,LFGV_URB3D,QG_URB4D,& !GARDEN
                               SMOIS,                                           & 
                               LP_URB2D,HI_URB2D,LB_URB2D,                      & !urban
                               HGT_URB2D,MH_URB2D,STDH_URB2D,                   & !urban
                               LF_URB2D,                                        & !urban
+ !CROCUS
+                              LAI_TREE_URB2D,FRC_TREE_URB2D,PV_FRAC_ROOF_URB2D,GR_FRAC_ROOF_URB2D,GR_FRAC_GROUND_URB2D, & 
+ !CROCUS
                               CMCR_URB2D,TGR_URB2D,TGRL_URB3D,SMR_URB3D,       & !urban
                               DRELR_URB2D,DRELB_URB2D,DRELG_URB2D,             & !urban
                               FLXHUMR_URB2D, FLXHUMB_URB2D, FLXHUMG_URB2D,     & !urban
@@ -3491,7 +3555,7 @@ CALL lsm_mosaic_init(IVGTYP,config_flags%ISWATER,config_flags%ISURBAN,config_fla
                               A_E_BEP,B_U_BEP,B_V_BEP,                         & !multi-layer urban
                               B_T_BEP,B_Q_BEP,B_E_BEP,DLG_BEP,                 & !multi-layer urban
                               DL_U_BEP,SF_BEP,VL_BEP,                          & !multi-layer urban
-                              FRC_URB2D, UTYPE_URB2D,config_flags%use_wudapt_lcz)!urban
+                              FRC_URB2D, UTYPE_URB2D,config_flags%use_wudapt_lcz,BW_URB2D,SW_URB2D)!urban
 
                max_utype_urb2d = maxval(UTYPE_URB2D)*1.0
 #if ( defined( DM_PARALLEL ) && ( ! defined( STUBMPI ) ) )

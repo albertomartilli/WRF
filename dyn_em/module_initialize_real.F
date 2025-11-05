@@ -3109,8 +3109,22 @@ integer::oops1,oops2
                grid%LP_URB2D(i,j)  = grid%URB_PARAM(i,91,j)
                grid%LB_URB2D(i,j)  = grid%URB_PARAM(i,95,j)
                grid%HGT_URB2D(i,j)  = grid%URB_PARAM(i,94,j)
-            END DO
-         END DO
+!CROCUS
+               grid%PV_FRAC_ROOF_URB2D(i,j)  = grid%URB_PARAM(i,20,j)
+               grid%GR_FRAC_ROOF_URB2D(i,j)  = grid%URB_PARAM(i,21,j)
+               grid%GR_FRAC_GROUND_URB2D(i,j)  = grid%URB_PARAM(i,22,j)
+               grid%FRC_TREE_URB2D(i,j)  = grid%URB_PARAM(i,25,j)
+               grid%LAI_TREE_URB2D(i,j)  = grid%URB_PARAM(i,26,j)
+!CROCUS
+!test
+!              if(i.gt.45.and.i.lt.55)then
+!                      if(j.gt.35.and.j.lt.40)then
+!                          grid%LAI_TREE_URB2D(i,j)=5.
+!                  endif
+!          endif
+
+           END DO
+        END DO
       ENDIF
 
       IF ( ( config_flags%sf_urban_physics == 2 ) .OR. ( config_flags%sf_urban_physics == 3 ) ) THEN
@@ -3120,6 +3134,11 @@ integer::oops1,oops2
                DO k = 1, 15
                   grid%HI_URB2D(i,k,j)  = grid%URB_PARAM(i,k+117,j)
                END DO
+           !     grid%HI_URB2D(i,:,j)  =0.
+           !    k=int(grid%HGT_URB2D(i,j)/10.)+1
+           !    if(k.lt.1)k=1
+           !    if(k.gt.4)k=4
+           !    grid%HI_URB2D(i,k,j)  =1.
             END DO
          END DO
       ENDIF

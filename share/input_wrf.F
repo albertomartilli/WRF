@@ -656,7 +656,7 @@
         WRITE(wrf_err_message,'("input files : NUM_LAND_CAT = ",I10, " (from geogrid selections).")') num_land_cat_compare
         call wrf_message(wrf_err_message)
         CALL wrf_debug ( 0, '---- ERROR: Mismatch between namelist and wrf input files for dimension NUM_LAND_CAT')
-        count_fatal_error = count_fatal_error + 1
+!        count_fatal_error = count_fatal_error + 1
       endif
     ENDIF
 

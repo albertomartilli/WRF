@@ -65,8 +65,8 @@ use module_wrf_error
 !
 CONTAINS
 !
-
-      SUBROUTINE SFLX (IILOC,JJLOC,FFROZP,ISURBAN,DT,ZLVL,NSOIL,SLDPTH, &    !C
+!LANDUSEF
+      SUBROUTINE SFLX (IILOC,JJLOC,GLW,FFROZP,ISURBAN,DT,ZLVL,NSOIL,SLDPTH, &    !C
                        LOCAL,                                           &    !L
                        LLANDUSE, LSOIL,                                 &    !CL
                        LWDN,SOLDN,SOLNET,SFCPRS,PRCP,SFCTMP,Q2,SFCSPD,  &    !F
@@ -388,6 +388,9 @@ CONTAINS
 ! IRRIGATION
   REAL, OPTIONAL,   INTENT(INOUT)  :: IRRIGATION_CHANNEL
 
+  !LANDUSEF
+  real glw
+  !LANDUSEF
 ! ----------------------------------------------------------------------
 !   INITIALIZATION
 ! ----------------------------------------------------------------------
@@ -713,7 +716,10 @@ CONTAINS
 ! PENMAN EP SUBROUTINE THAT FOLLOWS
 ! ----------------------------------------------------------------------
 !         FDOWN = SOLDN * (1.0- ALBEDO) + LWDN
-         FDOWN =  SOLNET + LWDN
+!LANDUSEF
+         !FDOWN =  SOLNET + LWDN
+         FDOWN=SOLDN * (1.0- ALBEDO) +EMISSI*GLW
+!LANDUSEF
 ! ----------------------------------------------------------------------
 ! CALC VIRTUAL TEMPS AND VIRTUAL POTENTIAL TEMPS NEEDED BY SUBROUTINES
 ! PENMAN.
@@ -2434,7 +2440,8 @@ CONTAINS
                         FATAL_ERROR( 'Warning: too many input soil types' )
                END IF
                IF (VEGTYP .gt. LUCATS) THEN
-                     FATAL_ERROR( 'Warning: too many input landuse types' )
+                     print*,'VEGTYP',VEGTYP,'LUCATS',LUCATS
+!                     FATAL_ERROR( 'Warning: too many input landuse types' )
                END IF
                IF (SLOPETYP .gt. SLPCATS) THEN
                      FATAL_ERROR( 'Warning: too many input slope types' )

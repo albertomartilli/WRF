@@ -38,7 +38,7 @@ CONTAINS
    SUBROUTINE lsm(DZ8W,QV3D,P8W3D,T3D,TSK,                      &
                   HFX,QFX,LH,GRDFLX, QGH,GSW,SWDOWN,SWDDIR,SWDDIF,&
                   GLW,SMSTAV,SMSTOT, &
-                  SFCRUNOFF, UDRUNOFF,IVGTYP,ISLTYP,ISURBAN,ISICE,VEGFRA,    &
+                  SFCRUNOFF, UDRUNOFF,IVGTYP,URBAN_VEGETATION,ISLTYP,ISURBAN,ISICE,VEGFRA,    &
                   ALBEDO,ALBBCK,ZNT,Z0,TMN,XLAND,XICE,EMISS,EMBCK,   &
                   SNOWC,QSFC,RAINBL,MMINLU,                     &
                   num_soil_layers,DT,DZS,ITIMESTEP,             &
@@ -108,17 +108,30 @@ CONTAINS
                   trv_urb4d,qr_urb4d,qgr_urb3d,tgr_urb3d,         & !RMS
                   drain_urb4d,draingr_urb3d,sfrv_urb3d,           & !RMS
                   lfrv_urb3d,dgr_urb3d,dg_urb3d,lfr_urb3d,lfg_urb3d,& !RMS
+                  tgv_urb4d,sfgv_urb3d,lfgv_urb3d,qg_urb4d,            & !GARDEN
+                  tmr_11,tmr_12,tmr_13,tmr_21,tmr_22,tmr_23,    & !WRF COMFORT
+                  comf_10,comf_50,comf_90,hist_comf,num_urban_ncomf,  &
+                  history_interval,   &
                   lp_urb2d,hi_urb2d,lb_urb2d,hgt_urb2d,         & !H multi-layer urban
+                  LAI_TREE_URB2D,FRC_TREE_URB2D,                        & !CROCUS
+                  PV_FRAC_ROOF_URB2D,                & !CROCUS
+                  GR_FRAC_ROOF_URB2D,                & !CROCUS
+                  GR_FRAC_GROUND_URB2D,        & !CROCUS
                   mh_urb2d,stdh_urb2d,lf_urb2d,                 & !SLUCM
                   th_phy,rho,p_phy,ust,                         & !I multi-layer urban
                   gmt,julday,xlong,xlat,                        & !I multi-layer urban
                   a_u_bep,a_v_bep,a_t_bep,a_q_bep,              & !O multi-layer urban
                   a_e_bep,b_u_bep,b_v_bep,                      & !O multi-layer urban
                   b_t_bep,b_q_bep,b_e_bep,dlg_bep,              & !O multi-layer urban
-                  dl_u_bep,sf_bep,vl_bep                        &
+                  dl_u_bep,sf_bep,vl_bep, BW_URB2D,SW_URB2D,    &
+                  T2G_URB2D,                                     &
+                  T2VEG_URB2D                                     &
 #ifdef WRF_HYDRO
                  ,sfcheadrt,INFXSRT,soldrain                    &   !O multi-layer urban
 #endif
+!LANDUSEF
+                 ,landusef,nlcat,iswater                                &!
+!LANDUSEF
                  ,SDA_HFX, SDA_QFX, HFX_BOTH, QFX_BOTH, QNORM, fasdas     &   !fasdas
                  ,RC2,XLAI2                                         &
                  ,IRR_CHAN                                          &
@@ -270,6 +283,11 @@ CONTAINS
    INTEGER,  INTENT(IN   )   ::  isurban
    INTEGER,  INTENT(IN   )   ::  isice
    INTEGER,  INTENT(IN   )   ::  julian, julyr                  !urban
+!LANDUSEF
+   integer nlcat,iswater
+  REAL, DIMENSION(ims:ime, NLCAT, jms:jme) :: LANDUSEF
+!LANDUSEF
+
 
 !added by Wei Yu  for routing
 #ifdef WRF_HYDRO
@@ -284,7 +302,6 @@ CONTAINS
 
    REAL,    DIMENSION( ims:ime, jms:jme )                     , &
             INTENT(IN   )    ::                            TMN, &
-                                                         XLAND, &
                                                           XICE, &
                                                         VEGFRA, &
                                                         SHDMIN, &
@@ -298,6 +315,7 @@ CONTAINS
                                                            SR,  &
                                                        SWDDIR,  &
                                                        SWDDIF
+   REAL,    DIMENSION( ims:ime, jms:jme ),INTENT(INOUT   )    ::  XLAND
 
    REAL,    DIMENSION( ims:ime, jms:jme )                     , &
             INTENT(INOUT)    ::                         ALBBCK, &
@@ -314,8 +332,8 @@ CONTAINS
                                                           CPM
 
    INTEGER, DIMENSION( ims:ime, jms:jme )                     , &
-            INTENT(IN   )    ::                         IVGTYP, &
-                                                        ISLTYP
+            INTENT(INOUT   )    ::                         IVGTYP, &
+                                                        ISLTYP,URBAN_VEGETATION
 
    INTEGER, INTENT(IN)       ::     num_soil_layers,ITIMESTEP
 
@@ -647,8 +665,22 @@ CONTAINS
    REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_urban_ndm, jms:jme ),INTENT(INOUT) :: dg_urb3d !GRZ
    REAL, OPTIONAL, DIMENSION( ims:ime, 1:urban_map_zdf, jms:jme ),INTENT(INOUT) :: lfr_urb3d !GRZ
    REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_urban_ndm, jms:jme ),INTENT(INOUT) :: lfg_urb3d !GRZ
-   
+   REAL, OPTIONAL, DIMENSION( ims:ime, 1:urban_map_gd, jms:jme ), INTENT(INOUT) :: tgv_urb4d !GARDEN
+   REAL, OPTIONAL, DIMENSION( ims:ime, 1:urban_map_gd, jms:jme ), INTENT(INOUT) :: qg_urb4d !GARDEN
+   REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_urban_ndm, jms:jme ), INTENT(INOUT) :: sfgv_urb3d !GARDEN
+   REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_urban_ndm, jms:jme ), INTENT(INOUT) :: lfgv_urb3d !GARDEN 
    REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_urban_hi, jms:jme ), INTENT(IN) :: hi_urb2d
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) ::tmr_11,tmr_12,tmr_13,tmr_21,tmr_22,tmr_23 !WRF COMFORT
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) ::comf_10,comf_50,comf_90 !WRF COMFORT
+   REAL, OPTIONAL, DIMENSION( ims:ime,1:num_urban_ncomf, jms:jme ), INTENT(INOUT) ::hist_comf !WRF COMFORT
+      INTEGER, INTENT(IN  ) ::                               num_urban_ncomf !WRF COMFORT
+! CROCUS
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN) :: LAI_TREE_URB2D
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN) :: FRC_TREE_URB2D
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN) :: PV_FRAC_ROOF_URB2D
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN) :: GR_FRAC_ROOF_URB2D
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN) :: GR_FRAC_GROUND_URB2D
+! CROCUS
    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN) :: lp_urb2d
    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN) :: lb_urb2d
    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN) :: hgt_urb2d
@@ -669,7 +701,7 @@ CONTAINS
    REAL, OPTIONAL, DIMENSION( ims:ime, kms:kme, jms:jme ), INTENT(INOUT) ::dlg_bep   !Height above ground
    REAL, OPTIONAL, DIMENSION( ims:ime, kms:kme, jms:jme ), INTENT(INOUT) ::sf_bep  !Fraction air at the face of grid cell
    REAL, OPTIONAL, DIMENSION( ims:ime, kms:kme, jms:jme ), INTENT(INOUT) ::dl_u_bep  !Length scale
-
+   integer, OPTIONAL,  INTENT(IN) :: history_interval
 ! Local variables for multi-layer UCM (Martilli et al. 2002)
    REAL,    DIMENSION( its:ite, jts:jte ) :: HFX_RURAL,LH_RURAL,GRDFLX_RURAL ! ,RN_RURAL
    REAL,    DIMENSION( its:ite, jts:jte ) :: QFX_RURAL ! ,QSFC_RURAL,UMOM_RURAL,VMOM_RURAL
@@ -682,10 +714,19 @@ CONTAINS
    REAL, DIMENSION(its:ite,jts:jte) :: RL_UP_URB
    REAL, DIMENSION(its:ite,jts:jte) ::RS_ABS_URB
    REAL, DIMENSION(its:ite,jts:jte) ::GRDFLX_URB
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: BW_URB2D,SW_URB2D
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: T2G_URB2D
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: T2VEG_URB2D
    REAL :: SIGMA_SB,RL_UP_RURAL,RL_UP_TOT,RS_ABS_TOT,UMOM,VMOM
    REAL :: CMR_URB, CHR_URB, CMC_URB, CHC_URB, CMGR_URB, CHGR_URB
    REAL :: frc_urb,lb_urb
    REAL :: check 
+   real aa_veg,a2_veg,ptg_rur,zhalf
+!LANDUSEF
+   real veg_max
+   integer ivgtyp_max
+!LANDUSEF
+
 ! ----------------------------------------------------------------------
 ! DECLARATIONS END - urban
 ! ----------------------------------------------------------------------
@@ -833,6 +874,10 @@ CONTAINS
            IRRIGATION_CHANNEL=0.
          END IF
         ENDIF
+        IF(IVGTYP(I,J).eq.21)THEN
+        IVGTYP(I,J)=17
+        XLAND(I,J)=2
+        ENDIF
         VEGTYP=IVGTYP(I,J)
         SOILTYP=ISLTYP(I,J)
         SHDFAC=VEGFRA(I,J)/100.
@@ -951,23 +996,58 @@ CONTAINS
             SNOWHK= 5.*SNEQV
           endif
 !
-
-!Fei: urban. for urban surface, if calling UCM, redefine the natural surface in cities as
+IF(IVGTYP(I,J).eq.21)THEN
+   IVGTYP(I,J)=17
+   XLAND(I,J)=2
+ENDIF
+   !Fei: urban. for urban surface, if calling UCM, redefine the natural surface in cities as
 ! the "NATURAL" category in the VEGPARM.TBL
                   IF(SF_URBAN_PHYSICS == 1.OR. SF_URBAN_PHYSICS==2.OR.SF_URBAN_PHYSICS==3 ) THEN
                   IF( IVGTYP(I,J) == ISURBAN    .or. IVGTYP(I,J) == LCZ_1 .or. IVGTYP(I,J) == LCZ_2 .or. &
                       IVGTYP(I,J) == LCZ_3      .or. IVGTYP(I,J) == LCZ_4 .or. IVGTYP(I,J) == LCZ_5 .or. &
                       IVGTYP(I,J) == LCZ_6      .or. IVGTYP(I,J) == LCZ_7 .or. IVGTYP(I,J) == LCZ_8 .or. &
                       IVGTYP(I,J) == LCZ_9      .or. IVGTYP(I,J) == LCZ_10 .or. IVGTYP(I,J) == LCZ_11 ) THEN
-	
-		 VEGTYP = NATURAL
-                 SHDFAC = SHDTBL(NATURAL)
-                 ALBEDOK =0.2         !  0.2
-                 ALBBRD  =0.2         !0.2
-                 EMISSI = 0.98                                 !for VEGTYP=5
+ !                IF(URBAN_VEGETATION(I,J).gt.0)THEN
+ !                VEGTYP = URBAN_VEGETATION(I,J)
+ !                !SHDFAC = SHDTBL(VEGTYP)
+ !                SHDFAC=VEGFRA(I,J)/100.
+ !                ELSE	
+!LANDUSEF
+                 veg_max=0.
+                 ivgtyp_max=0
+                 do k=1,NLCAT
+                  if(k.ne.isurban.and.k.ne.LCZ_1.and.k.ne.LCZ_2.and. &
+                    k.ne.LCZ_3.and.k.ne.LCZ_4.and.k.ne.LCZ_5.and. &
+                    k.ne.LCZ_6.and.k.ne.LCZ_7.and.k.ne.LCZ_8.and. &
+                    k.ne.LCZ_9.and.k.ne.LCZ_10.and.k.ne.LCZ_11.and.k.ne.iswater)then
+                     if(landusef(i,k,j).gt.veg_max)then
+                      veg_max=landusef(i,k,j)
+                      ivgtyp_max=k
+                     endif
+                  endif
+                 enddo
+                 if(ivgtyp_max.gt.0.and.ivgtyp_max.lt.LCZ_1)then
+                  vegtyp=ivgtyp_max
+                 else
+                  VEGTYP = NATURAL
+                 endif
+                 URBAN_VEGETATION(I,J)=VEGTYP
+!LANDUSEF
+
+		 !VEGTYP = NATURAL
+                 !SHDFAC = SHDTBL(NATURAL)
+                 !ALBEDOK =0.2         !  0.2
+                 !ALBBRD  =0.2         !0.2
+                 !EMISSI = 0.98                                 !for VEGTYP=5
+                 SHDFAC=VEGFRA(I,J)/100.
+                 !EMISSI=EMISS(I,J)
+                 !ALBEDOK=
+                 !ALBBRD=
+ !                ENDIF
                  LWDN   = GLW(I,J) * EMISSI
                  SOLNET = SOLDN * (1.0 - ALBEDOK)
-
+                ! write(*,*)'emiss=',emissi,'albedok',albedok
+                   
 		 IF ( FRC_URB2D(I,J) < 0.99 ) THEN
                    if(sf_urban_physics.eq.1)then
                      T1= ( TSK(I,J) -FRC_URB2D(I,J) * TS_URB2D (I,J) )/ (1-FRC_URB2D(I,J))
@@ -1095,7 +1175,8 @@ CONTAINS
        sfcheadrt_hydro = 0.
        infxsrt_hydro = 0.
 #endif
-       CALL SFLX (I,J,FFROZP, ISURBAN, DT,ZLVL,NSOIL,SLDPTH,       &    !C
+!LANDUSEF
+       CALL SFLX (I,J,GLW(I,J),FFROZP, ISURBAN, DT,ZLVL,NSOIL,SLDPTH,       &    !C
                  LOCAL,                                            &    !L
                  LUTYPE, SLTYPE,                                   &    !CL
                  LWDN,SOLDN,SOLNET,SFCPRS,PRCP,SFCTMP,Q2K,DUMMY,   &    !F
@@ -1634,8 +1715,14 @@ CONTAINS
          end do
          end do
         
+!         write(*,*)'prima di BEP_BEM'
+!         write(*,*)'frc_tree',frc_tree_urb2d(its+5,jts+5)
+!         write(*,*)'pv_frac',pv_frac_roof_urb2d(its+5,jts+5)
+!         write(*,*)'gr_frac',gr_frac_roof_urb2d(its+5,jts+5)
+!         write(*,*)'gr_frac_ground',gr_frac_ground_urb2d(its+5,jts+5)
 
-       CALL BEP_BEM(frc_urb2d,utype_urb2d,itimestep,dz8w,dt,u_phy,v_phy, &
+       CALL BEP_BEM(TSK, nsoil,dzs,tslb,smois,                        &
+                BW_URB2D,SW_URB2D,T2G_URB2D,frc_urb2d,utype_urb2d,itimestep,dz8w,dt,u_phy,v_phy, &
                 th_phy,rho,p_phy,swdown,glw,                           &
                 gmt,julday,xlong,xlat,declin_urb,cosz_urb2d,omg_urb2d, &
                 num_urban_ndm, urban_map_zrd, urban_map_zwd, urban_map_gd,  &
@@ -1651,13 +1738,22 @@ CONTAINS
                 trv_urb4d,qr_urb4d,qgr_urb3d,tgr_urb3d,                & !RMS
                 drain_urb4d,draingr_urb3d,sfrv_urb3d,                  & !RMS
                 lfrv_urb3d,dgr_urb3d,dg_urb3d,lfr_urb3d,lfg_urb3d,     & !RMS
+                tgv_urb4d,sfgv_urb3d,lfgv_urb3d,qg_urb4d,              & !GARDEN
+                tmr_11,tmr_12,tmr_13,tmr_21,tmr_22,tmr_23,             & !WRF COMFORT
+                comf_10,comf_50,comf_90,                               &
+                hist_comf,num_urban_ncomf,                             &
                 rainbl,swddir,swddif,                                  & !RMS
                 lp_urb2d,hi_urb2d,lb_urb2d,hgt_urb2d,                  &
+                LAI_TREE_URB2D,FRC_TREE_URB2D,                        & !CROCUS
+                PV_FRAC_ROOF_URB2D,                & !CROCUS
+                GR_FRAC_ROOF_URB2D,                & !CROCUS
+                GR_FRAC_GROUND_URB2D,        & !CROCUS
                 a_u_bep,a_v_bep,a_t_bep,                               &
                 a_e_bep,b_u_bep,b_v_bep,                               &
                 b_t_bep,b_e_bep,b_q_bep,dlg_bep,                       &
                 dl_u_bep,sf_bep,vl_bep,                                &
                 rl_up_urb,rs_abs_urb,emiss_urb,grdflx_urb,qv3d,        &
+                history_interval,                                      &
                 ids,ide, jds,jde, kds,kde,                             &
                 ims,ime, jms,jme, kms,kme,                             &
                 its,ite, jts,jte, kts,kte )
@@ -1711,13 +1807,15 @@ CONTAINS
 !           rl_up_tot=(1.-frc_urb2d(i,j))*rl_up_rural+frc_urb2d(i,j)*rl_up_urb(i,j)   
 !           emiss(i,j)=(1.-frc_urb2d(i,j))*emiss_rural(i,j)+frc_urb2d(i,j)*emiss_urb(i,j)
 ! using the emissivity and the total longwave upward radiation estimate the averaged skin temperature
-           IF (FRC_URB2D(I,J).GT.0.) THEN
+          IF (FRC_URB2D(I,J).GT.0.) THEN
               rl_up_rural=-emiss_rural(i,j)*sigma_sb*(tsk_rural(i,j)**4.)-(1.-emiss_rural(i,j))*glw(i,j)
-              rl_up_tot=(1.-frc_urb2d(i,j))*rl_up_rural+frc_urb2d(i,j)*rl_up_urb(i,j)   
+              rl_up_tot=(1.-frc_urb2d(i,j))*rl_up_rural+frc_urb2d(i,j)*rl_up_urb(i,j)
               emiss(i,j)=(1.-frc_urb2d(i,j))*emiss_rural(i,j)+frc_urb2d(i,j)*emiss_urb(i,j)
               ts_urb2d(i,j)=(max(0.,(-rl_up_urb(i,j)-(1.-emiss_urb(i,j))*glw(i,j))/emiss_urb(i,j)/sigma_sb))**0.25
               tsk(i,j)=(max(0., (-1.*rl_up_tot-(1.-emiss(i,j))*glw(i,j) )/emiss(i,j)/sigma_sb))**.25
-           rs_abs_tot=(1.-frc_urb2d(i,j))*swdown(i,j)*(1.-albedo(i,j))+frc_urb2d(i,j)*rs_abs_urb(i,j)  
+           rs_abs_tot=(1.-frc_urb2d(i,j))*swdown(i,j)*(1.-albedo(i,j))+frc_urb2d(i,j)*rs_abs_urb(i,j)
+
+
           if(swdown(i,j).gt.0.)then
            albedo(i,j)=1.-rs_abs_tot/swdown(i,j)
           else
@@ -1752,6 +1850,12 @@ CONTAINS
 !                    print*,'ust',ust(i,j)
 !                    print*,'swdown,glw',swdown(i,j),glw(i,j)
 !                endif
+             zhalf=dz8w(i,1,j)/2.
+             aa_veg=0.4/alog(zhalf/znt(i,j))
+             a2_veg=0.4/alog(2./znt(i,j))
+             ptg_rur=tsk_rural(i,j)*(1.e5/p_phy(i,1,j))**0.286
+             t2veg_urb2d(i,j)=(1.-aa_veg/a2_veg)*ptg_rur+aa_veg/a2_veg*th_phy(i,1,j)
+             t2veg_urb2d(i,j)=t2veg_urb2d(i,j)*(p_phy(i,1,j)/1.e5)**0.286
             else
               SH_URB2D(I,J)    = 0.
               LH_URB2D(I,J)    = 0.
@@ -2428,7 +2532,12 @@ SUBROUTINE lsm_mosaic(DZ8W,QV3D,P8W3D,T3D,TSK,                      &
                   trv_urb4d,qr_urb4d,qgr_urb3d,tgr_urb3d,         & !RMS
                   drain_urb4d,draingr_urb3d,sfrv_urb3d,           & !RMS
                   lfrv_urb3d,dgr_urb3d,dg_urb3d,lfr_urb3d,lfg_urb3d,& !RMS
+                  tgv_urb4d,sfgv_urb3d,lfgv_urb3d,qg_urb4d,     & !GARDEN
                   lp_urb2d,hi_urb2d,lb_urb2d,hgt_urb2d,         & !H multi-layer urban
+                  LAI_TREE_URB2D,FRC_TREE_URB2D,                        & !CROCUS
+                  PV_FRAC_ROOF_URB2D,                & !CROCUS
+                  GR_FRAC_ROOF_URB2D,                & !CROCUS
+                  GR_FRAC_GROUND_URB2D,        & !CROCUS
                   mh_urb2d,stdh_urb2d,lf_urb2d,                 & !SLUCM
                   th_phy,rho,p_phy,ust,                         & !I multi-layer urban
                   gmt,julday,xlong,xlat,                        & !I multi-layer urban
@@ -2602,7 +2711,6 @@ SUBROUTINE lsm_mosaic(DZ8W,QV3D,P8W3D,T3D,TSK,                      &
 
    REAL,    DIMENSION( ims:ime, jms:jme )                     , &
             INTENT(IN   )    ::                            TMN, &
-                                                         XLAND, &
                                                           XICE, &
                                                         VEGFRA, &
                                                         SHDMIN, &
@@ -2613,6 +2721,8 @@ SUBROUTINE lsm_mosaic(DZ8W,QV3D,P8W3D,T3D,TSK,                      &
                                                            GLW, &
                                                         RAINBL, &
                                                         SR
+    REAL,    DIMENSION( ims:ime, jms:jme )                     , &
+            INTENT(INOUT   )    ::                         XLAND
    REAL,    DIMENSION( ims:ime, jms:jme )                     , &
             INTENT(INOUT)    ::                         ALBBCK, &
                                                             Z0, &
@@ -2964,7 +3074,19 @@ SUBROUTINE lsm_mosaic(DZ8W,QV3D,P8W3D,T3D,TSK,                      &
    REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_urban_ndm, jms:jme ),INTENT(INOUT) :: dg_urb3d !GRZ
    REAL, OPTIONAL, DIMENSION( ims:ime, 1:urban_map_zdf, jms:jme ),INTENT(INOUT) :: lfr_urb3d !GRZ
    REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_urban_ndm, jms:jme ),INTENT(INOUT) :: lfg_urb3d !GRZ
+   REAL, OPTIONAL, DIMENSION( ims:ime, 1:urban_map_gd, jms:jme ), INTENT(INOUT) :: tgv_urb4d !GARDEN
+   REAL, OPTIONAL, DIMENSION( ims:ime, 1:urban_map_gd, jms:jme ), INTENT(INOUT) :: qg_urb4d !GARDEN
+   REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_urban_ndm, jms:jme ), INTENT(INOUT) :: sfgv_urb3d !GARDEN
+   REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_urban_ndm, jms:jme ), INTENT(INOUT) :: lfgv_urb3d !GARDEN
    REAL, OPTIONAL, DIMENSION( ims:ime, 1:num_urban_hi, jms:jme ), INTENT(IN) :: hi_urb2d
+! CROCUS
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN) :: LAI_TREE_URB2D
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN) :: FRC_TREE_URB2D
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN) :: PV_FRAC_ROOF_URB2D
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN) :: GR_FRAC_ROOF_URB2D
+   REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN) :: GR_FRAC_GROUND_URB2D
+! CROCUS
+
    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN) :: lp_urb2d
    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN) :: lb_urb2d
    REAL, OPTIONAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN) :: hgt_urb2d
@@ -3002,6 +3124,7 @@ SUBROUTINE lsm_mosaic(DZ8W,QV3D,P8W3D,T3D,TSK,                      &
    REAL :: CMR_URB, CHR_URB, CMC_URB, CHC_URB, CMGR_URB, CHGR_URB
    REAL :: frc_urb,lb_urb
    REAL :: check 
+   real aa_veg,a2_veg,ptg_rur,zhalf
 ! ----------------------------------------------------------------------
 ! DECLARATIONS END - urban
 ! ----------------------------------------------------------------------
@@ -3487,8 +3610,7 @@ SUBROUTINE lsm_mosaic(DZ8W,QV3D,P8W3D,T3D,TSK,                      &
           CALL wrf_error_fatal('Urban irrigation option is for SF_URBAN_PHYSICS == 1 only')
           ENDIF
           ENDIF
-            
-            IF( SF_URBAN_PHYSICS==2.OR.SF_URBAN_PHYSICS==3 ) THEN
+          IF( SF_URBAN_PHYSICS==2.OR.SF_URBAN_PHYSICS==3 ) THEN
 !             print*, 'MOSAIC is not designed to work with SF_URBAN_PHYSICS=2 or SF_URBAN_PHYSICS=3'
             ENDIF
       
@@ -3532,14 +3654,14 @@ SUBROUTINE lsm_mosaic(DZ8W,QV3D,P8W3D,T3D,TSK,                      &
                 SH2O(I,NS,J) = 1.0
              ENDDO
              LAI(I,J) = 0.01
-      
+       
              CYCLE ILOOP
       
           ELSEIF (ICE == 0) THEN
       
              ! Non-glacial land
-      
-             CALL SFLX (I,J,FFROZP, ISURBAN, DT,ZLVL,NSOIL,SLDPTH,       &    !C
+!LANDUSEF         
+             CALL SFLX (I,J,GLW(I,J),FFROZP, ISURBAN, DT,ZLVL,NSOIL,SLDPTH,       &    !C
                        LOCAL,                                            &    !L
                        LUTYPE, SLTYPE,                                   &    !CL
                        LWDN,SOLDN,SOLNET,SFCPRS,PRCP,SFCTMP,Q2K,DUMMY,   &    !F
@@ -4237,6 +4359,10 @@ SUBROUTINE lsm_mosaic(DZ8W,QV3D,P8W3D,T3D,TSK,                      &
       ! use mid-day albedo to determine net downward solar (no solar zenith angle correction)
               SOLNET=SOLDN*(1.-ALBEDO(I,J))
               PRCP=RAINBL(i,j)/DT
+              IF(IVGTYP(I,J).eq.21)THEN
+               IVGTYP(I,J)=17
+              XLAND(I,J)=2
+              ENDIF
               VEGTYP=IVGTYP(I,J)
               SOILTYP=ISLTYP(I,J)
               SHDFAC=VEGFRA(I,J)/100.
@@ -4468,8 +4594,8 @@ SUBROUTINE lsm_mosaic(DZ8W,QV3D,P8W3D,T3D,TSK,                      &
           ELSEIF (ICE == 0) THEN
       
              ! Non-glacial land
-      
-             CALL SFLX (I,J,FFROZP, ISURBAN, DT,ZLVL,NSOIL,SLDPTH,       &    !C
+     !LANDUSEF 
+             CALL SFLX (I,J,GLW(I,J),FFROZP, ISURBAN, DT,ZLVL,NSOIL,SLDPTH,       &    !C
                        LOCAL,                                            &    !L
                        LUTYPE, SLTYPE,                                   &    !CL
                        LWDN,SOLDN,SOLNET,SFCPRS,PRCP,SFCTMP,Q2K,DUMMY,   &    !F
