@@ -32,10 +32,10 @@
 
 #if 0
 ! Modified for WRF:
-#if (RWORDSIZE == 8)
+#ifdef DOUBLE_PRECISION
       integer, parameter :: kind_rb = selected_real_kind(12) ! 8 byte real
 #endif
-#if (RWORDSIZE == 4)
+#ifndef DOUBLE_PRECISION
       integer, parameter :: kind_rb = selected_real_kind(6)  ! 4 byte real
 #endif
 #else
@@ -2537,6 +2537,7 @@ contains
             ! alpha = exp(-(Z(j)-Z(j-1))/Zo) where Zo is a characteristic length scale
 
             ! compute alpha
+            ! todo - need to permute this loop after adding vectorized expf() function
             do i = 1, ncol
                alpha(i, 1) = 0._rb
                do ilev = 2,nlay
@@ -3280,6 +3281,7 @@ contains
          icldlyr(lay) = 0
 
 ! Change to band loop?
+! todo permute, remove condition, vectorize expf
          do ig = 1, ngptlw
             if (cldfmc(ig,lay) .eq. 1._rb) then
                ib = ngb(ig)
@@ -11647,10 +11649,9 @@ CONTAINS
          INTENT(IN   )  ::                                 XLAND, &
                                                             XICE, &
                                                             SNOW
-!ccc Added for time-varying trace gases.
+! Added for time-varying trace gases.
    INTEGER, INTENT(IN    ) ::                                 yr
    REAL, INTENT(IN    ) ::                                julian
-!ccc
 
 !
 ! Optional
@@ -11701,9 +11702,8 @@ CONTAINS
 
 !  Ozone
    REAL, DIMENSION( ims:ime, kms:kme, jms:jme )                 , &
-         OPTIONAL                                               , &
-         INTENT(IN   ) :: O33D
-   INTEGER, OPTIONAL, INTENT(IN ) :: o3input
+         INTENT(INOUT) :: O33D
+   INTEGER, INTENT(IN ) :: o3input
 
       real, parameter :: thresh=1.e-9
       real slope
@@ -11963,7 +11963,7 @@ CONTAINS
 ! Pressures are in mb
 !
 
-!ccc Read time-varying trace gases concentrations and interpolate them to run date.
+! Read time-varying trace gases concentrations and interpolate them to run date.
 !
    IF ( GHG_INPUT .EQ. 1 ) THEN 
       CALL read_CAMgases(yr,julian,.false.,"RRTMG",co2,n2o,ch4,cfc11,cfc12)
@@ -11983,8 +11983,6 @@ CONTAINS
       cfc11 = 0.251e-9
       cfc12 = 0.538e-9
    END IF
-
-!ccc
 
 ! latitude loop
   j_loop: do j = jts,jte
@@ -12011,7 +12009,7 @@ CONTAINS
             QV1D(K)=max(0.,QV1D(K))
          ENDDO
 
-         IF (PRESENT(O33D)) THEN
+         IF (o3input.eq.2) THEN
             DO K=kts,kte
                O31D(K)=O33D(I,K,J)
             ENDDO
@@ -12401,26 +12399,30 @@ CONTAINS
          call inirad (o3mmr,plev,kts,nlay-1)
 
 ! Steven Cavallo: Changed to nlayers from kte+1
-        if(present(o33d)) then
+        if(o3input.eq.2) then
          do k = kts, nlayers
             o3vmr(ncol,k) = o3mmr(k) * amdo
-            IF ( PRESENT( O33D ) ) THEN
-            if(o3input .eq. 2)then
-               if(k.le.kte)then
-                 o3vmr(ncol,k) = o31d(k)
-               else
+            if(k.le.kte)then
+               o3vmr(ncol,k) = o31d(k)
+            else
 ! apply shifted climatology profile above model top
-                 o3vmr(ncol,k) = o31d(kte) - o3mmr(kte)*amdo + o3mmr(k)*amdo
-                 if(o3vmr(ncol,k) .le. 0.)o3vmr(ncol,k) = o3mmr(k)*amdo
-               endif
+               o3vmr(ncol,k) = o31d(kte) - o3mmr(kte)*amdo + o3mmr(k)*amdo
+               if(o3vmr(ncol,k) .le. 0.)o3vmr(ncol,k) = o3mmr(k)*amdo
             endif
-            ENDIF
          enddo
         else
          do k = kts, nlayers
             o3vmr(ncol,k) = o3mmr(k) * amdo
+            if (k.le.kte) o31d(k) = o3vmr(ncol,k)
          enddo
         endif
+
+! output o3 for o3input=0
+        IF (o3input.ne.2) THEN
+            DO K=kts,kte
+               O33D(I,K,J)=O31D(K)
+            ENDDO
+        ENDIF
 
 ! Set surface emissivity in each RRTMG longwave band
          do nb = 1, nbndlw

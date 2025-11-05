@@ -87,6 +87,7 @@
                ph_glyald,ph_mek,ph_gly,                                   &
                pm2_5_dry,pm2_5_water,uvrad,                               &
                dt_cld,af_dir,af_dn,af_up,par,erythema,                    &
+               o3_gfs_du,                                                 &
                ids,ide, jds,jde, kds,kde,                                 &
                ims,ime, jms,jme, kms,kme,                                 &
                its,ite, jts,jte, kts,kte )
@@ -155,6 +156,9 @@
    REAL,  DIMENSION( ims:ime , jms:jme )                   ,    &     
           INTENT(INOUT   ) ::                        uvrad
    REAL,     INTENT(IN   ) ::                        gmt
+
+   REAL, DIMENSION( ims:ime, jme:jme ),                         &
+         OPTIONAL,INTENT(IN ) ::                    o3_gfs_du
 
    TYPE(grid_config_rec_type),  INTENT(IN   )    :: config_flags
 
@@ -337,10 +341,11 @@ any_daylight: &
 !-----------------------------------------------------------------------------
 !     set solar distance factor
 !-----------------------------------------------------------------------------
-     if( curjulday /= julday ) then
-       curjulday = julday
-       esfact = sundis( julday )
-     endif
+     ! osipov fix the bug. Always calc the distance. Testing for 0 results in True on 1 Jan, keeps the sfact=0 and shutsdown the photolysis for entire day
+     !if( curjulday /= julday ) then
+     curjulday = julday
+     esfact = sundis( julday )
+     !endif
      if( .not. config_flags%scale_o3_to_grnd_exo_coldens ) then
        if( config_flags%scale_o3_to_du_at_grnd ) then
          dobsi = max( 0.,config_flags%du_at_grnd )
@@ -570,6 +575,9 @@ has_daylight : &
          endif
          if( config_flags%scale_o3_to_grnd_exo_coldens ) then
            dobsi = real( o3_exo_col_at_grnd(i,j),4 )/2.687e16
+         endif
+         if (config_flags%scale_o3_to_gfs_tot ) then
+           dobsi = o3_gfs_du(i,j)
          endif
 
          so2col(:) = 0.
@@ -1450,11 +1458,10 @@ master_proc_b: &
       CALL wrf_dm_bcast_bytes( temp_data, n_temp_data*RWORDSIZE )
       CALL wrf_dm_bcast_bytes( o3_data, n_o3_data*RWORDSIZE )
       CALL wrf_dm_bcast_bytes( air_dens_data, n_air_dens_data*RWORDSIZE )
-#if RWORDSIZE == 4
+#ifndef DOUBLE_PRECISION
       CALL wrf_dm_bcast_bytes( chebev_ac, nchebev_term*nchebev_wave*2*RWORDSIZE )
       CALL wrf_dm_bcast_bytes( chebev_bc, nchebev_term*nchebev_wave*2*RWORDSIZE )
-#endif
-#if RWORDSIZE == 8
+#else
       CALL wrf_dm_bcast_bytes( chebev_ac, nchebev_term*nchebev_wave*RWORDSIZE )
       CALL wrf_dm_bcast_bytes( chebev_bc, nchebev_term*nchebev_wave*RWORDSIZE )
 #endif

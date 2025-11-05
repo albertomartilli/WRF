@@ -27,8 +27,8 @@ CONTAINS
                  ,stepbl,warm_rain                                 &
                  ,kpbl,mixht,ct,lh,snow,xice                       &
                  ,znu, znw, mut, p_top                             &
-! paj
                  ,ctopo,ctopo2,windfarm_opt,power                  &
+                 ,windfarm_wake_model, windfarm_overlap_method     &
                  ,ysu_topdown_pblmix                               &
                  ,shinhong_tke_diag                                &
               ! OPTIONAL for TEMF scheme
@@ -39,11 +39,11 @@ CONTAINS
                  ,exch_temf,cf3d_temf,cfm_temf                    &
                  ,flhc,flqc                                        &
               ! MYNN
-                 ,qke,Sh3d                                         &
-                 ,qke_adv,bl_mynn_tkeadvect                        & !ACF for QKE advection
+                 ,qke,Sh3d,Sm3d                                    &
+                 ,qke_adv,bl_mynn_tkeadvect                        &
                  ,tsq,qsq,cov,rmol,ch,qcg,grav_settling            & 
-                 ,dqke,qWT,qSHEAR,qBUOY,qDISS,bl_mynn_tkebudget    &
-                 ,bl_mynn_cloudpdf                                 &
+                 ,dqke,qWT,qSHEAR,qBUOY,qDISS,tke_budget           &
+                 ,bl_mynn_closure,bl_mynn_cloudpdf                 &
                  ,bl_mynn_mixlength                                &
                  ,icloud_bl,qc_bl,qi_bl,cldfra_bl                  &
                  ,bl_mynn_edmf,bl_mynn_edmf_mom,bl_mynn_edmf_tke   &
@@ -54,10 +54,10 @@ CONTAINS
                  ,sub_thl3D,sub_sqv3D                              &
                  ,det_thl3D,det_sqv3D                              &
                  ,vdfg                                             &
-                 ,nupdraft,maxMF,ktop_plume                        &
+                 ,maxwidth,maxMF,ztop_plume                        &
                  ,spp_pbl,pattern_spp_pbl                          &
               ! EEPS
-                 ,pep,pek_adv,pep_adv                              &
+                 ,pek,pep,pek_adv,pep_adv                          &
                  ,restart,cycling                                  &
                  ,ids,ide, jds,jde, kds,kde                        &
                  ,ims,ime, jms,jme, kms,kme                        &
@@ -100,8 +100,13 @@ CONTAINS
                ,b_u_bep,b_v_bep,b_t_bep,b_q_bep            &
                ,sf_bep,vl_bep                              &
                ,sf_sfclay_physics,sf_urban_physics         &
-               ,tke_pbl,el_pbl                             &
+               ,tke_pbl,diss_pbl,tpe_pbl                   &
+               ,tke_adv,diss_adv,tpe_adv                   &
+               ,pr_pbl,el_pbl                              &
                ,wu_tur,wv_tur,wt_tur,wq_tur                &
+! variables added for AHE
+               , gmt, xtime, julday, julyr, ahe &
+               , distributed_ahe_opt &
 ! variables  for GBM PBL
                ,exch_tke, rthraten                         &
                ,a_e_bep,b_e_bep,dlg_bep,dl_u_bep           &
@@ -134,7 +139,8 @@ CONTAINS
      &        ,tracer,tracer_tend,num_tracer                         &
      &        ,scalar_pblmix,tracer_pblmix                           &
 #if (WRF_CHEM == 1)
-               ,chem,vd,nchem,kdvel,ndvel,num_vert_mix             &
+              ,mynn_chem_vertmx,chem,vd,nchem,kdvel                  &
+     &        ,ndvel,num_vert_mix                                    &
 #endif
 !
 ! FASDAS
@@ -149,10 +155,11 @@ CONTAINS
 #if (EM_CORE==1)
    USE module_state_description, ONLY :                            &
                    YSUSCHEME,MRFSCHEME,GFSSCHEME,MYJPBLSCHEME,ACMPBLSCHEME,&
-                   QNSEPBLSCHEME,MYNNPBLSCHEME2,MYNNPBLSCHEME3,BOULACSCHEME,&
+                   QNSEPBLSCHEME,MYNNPBLSCHEME,BOULACSCHEME,         &
                    CAMUWPBLSCHEME,BEPSCHEME,BEP_BEMSCHEME,MYJSFCSCHEME, &
                    FITCHSCHEME,SHINHONGSCHEME,                       &
-                   TEMFPBLSCHEME,GBMPBLSCHEME,EEPSSCHEME,                  &
+                   TEMFPBLSCHEME,GBMPBLSCHEME,EEPSSCHEME,KEPSSCHEME,                  &
+                   MAVSCHEME,  & ! Yulong add for WLM
                    CAMMGMPSCHEME,p_qi,p_qni,p_qnc,param_first_scalar,& !CAMMGMPSCHEME, p_qni,p_qnc is used for camuwpbl scheme
                    p_qnwfa,p_qnifa,p_qnbca
 #if ( WRFPLUS == 1 )
@@ -165,6 +172,7 @@ CONTAINS
                    , TEMFPBLSCHEME, GFSEDMFSCHEME           &
                    , CAMUWPBLSCHEME                                       &
                    , FITCHSCHEME, SHINHONGSCHEME                          &
+                   , MAVSCHEME  ! Yulong add for WLM
                    , GBMPBLSCHEME, MYJSFCSCHEME
 #endif
 
@@ -191,11 +199,14 @@ CONTAINS
    USE module_bl_mfshconvpbl
    USE module_bl_gbmpbl
 #if (EM_CORE==1)
-   USE module_bl_mynn
+   USE module_bl_mynnedmf_driver
    USE module_bl_eeps
+   USE module_bl_keps
    USE module_bl_fogdes
    USE module_wind_fitch
+   USE module_wind_mav ! Yulong add for WLM
 #endif
+   use module_ra_gfdleta, only: cal_mon_day
 
    !  This driver calls subroutines for the PBL parameterizations.
    !
@@ -210,6 +221,7 @@ CONTAINS
    !      9. camuwpbl
    !      10. temfpbl
    !      11. shinhongpbl
+   !      17. kepsstpe
    !      98. surface_drag
    !      99. mrfpbl
    !      12. gbmpbl
@@ -430,6 +442,9 @@ CONTAINS
    REAL, DIMENSION( ims:ime, jms:jme ), &
          INTENT(IN), OPTIONAL    :: xlat_u,xlong_u,xlat_v,xlong_v
 
+   ! Yulong add for WLM
+   INTEGER,    INTENT(IN   )    ::     windfarm_wake_model, windfarm_overlap_method
+
    REAL,       DIMENSION( ims:ime, kms:kme ,jms:jme ),            &
                INTENT(IN), OPTIONAL    :: w
 !
@@ -466,7 +481,7 @@ CONTAINS
 
 !For EEPS PBL scheme
     REAL, OPTIONAL, DIMENSION( ims:ime, kms:kme, jms:jme ),            &
-               INTENT(INOUT   )    ::                        pep
+               INTENT(INOUT   )    ::            pek, pep
     REAL, OPTIONAL, DIMENSION( ims:ime, kms:kme, jms:jme ),        &
                INTENT(INOUT) ::                  pek_adv,pep_adv
 
@@ -537,7 +552,10 @@ CONTAINS
                                                          RVBLTEN, &
                                                         RTHBLTEN, &
                                            EXCH_H,EXCH_M,TKE_PBL, &
-                                                        RTHRATEN  ! for GBM PBL scheme
+                                                DISS_PBL,TPE_PBL, &
+                                        TKE_ADV,DISS_ADV,TPE_ADV, &
+                                                 PR_PBL,RTHRATEN
+
  REAL,       DIMENSION( ims:ime, kms:kme, jms:jme ),            &
                INTENT(OUT)    ::                       WU_TUR,WV_TUR,WT_TUR,WQ_TUR
 !
@@ -545,7 +563,7 @@ CONTAINS
 !MYNN
    REAL, OPTIONAL, DIMENSION( ims:ime, kms:kme, jms:jme ),     &
           INTENT(INOUT) ::        tsq,qsq,cov, & !,k_m,k_h,k_q &
-                                  qke,Sh3d,                    &
+                                  qke,Sh3d,Sm3d,               &
                                   dqke,qWT,qSHEAR,qBUOY,qDISS, &
                                   qc_bl,qi_bl,cldfra_bl
 
@@ -555,8 +573,7 @@ CONTAINS
                                    sub_thl3D,sub_sqv3D,        &
                                    det_thl3D,det_sqv3D
 
-   INTEGER, OPTIONAL, INTENT(IN)  :: bl_mynn_tkebudget,        &
-                                     grav_settling,            &
+   INTEGER, OPTIONAL, INTENT(IN)  :: grav_settling,            &
                                      bl_mynn_cloudpdf,         &
                                      bl_mynn_mixlength,        &
                                      bl_mynn_edmf,             &
@@ -566,21 +583,20 @@ CONTAINS
                                      bl_mynn_output,           &
                                      bl_mynn_cloudmix,         &
                                      bl_mynn_mixqt,            &
-                                     icloud_bl
+                                     icloud_bl,                &
+                                     tke_budget
 
-!ACF-QKE advection start
+   REAL, OPTIONAL, INTENT(IN)  :: bl_mynn_closure
+
    REAL, OPTIONAL, DIMENSION( ims:ime, kms:kme, jms:jme ), &
         & INTENT(INOUT) :: qke_adv
    LOGICAL, OPTIONAL, INTENT(IN) :: bl_mynn_tkeadvect
-!ACF-QKE advection end
-! Katata-added -
+
    REAL, DIMENSION( ims:ime , jms:jme ), OPTIONAL,              &
         &    INTENT(INOUT)::                               vdfg
-! Katata-end
-   INTEGER, OPTIONAL, DIMENSION( ims:ime , jms:jme ),           &
-        &    INTENT(OUT) ::               nupdraft,ktop_plume
+
    REAL, OPTIONAL, DIMENSION( ims:ime , jms:jme ),              &
-        &    INTENT(OUT) ::                               maxMF
+        &    INTENT(OUT) ::           maxwidth,maxMF,ztop_plume
 
     REAL, OPTIONAL, DIMENSION( ims:ime, kms:kme, jms:jme ),     &
            INTENT(INOUT) ::         qnwfa_curr,qnifa_curr,qnbca_curr
@@ -602,6 +618,11 @@ CONTAINS
 !
    REAL,       DIMENSION( ims:ime, kms:kme, jms:jme ),            &
                INTENT(OUT)    ::                          EL_PBL
+
+   REAL, INTENT(IN) :: gmt, xtime
+   INTEGER,  INTENT(IN) :: julday, julyr
+   REAL, OPTIONAL, DIMENSION( ims:ime, 0:287, jms:jme ), INTENT(IN)  :: ahe
+   INTEGER, INTENT(IN) :: distributed_ahe_opt
 
    REAL ,                             INTENT(IN   )  ::  u_frame, &
                                                          v_frame
@@ -760,6 +781,7 @@ CONTAINS
     INTEGER, INTENT(IN) :: nchem, kdvel,ndvel,num_vert_mix
     REAL, INTENT(INOUT),  DIMENSION( ims:ime, kms:kme, jms:jme,nchem ) :: CHEM
     REAL, INTENT(IN)   ,  DIMENSION( ims:ime, kdvel, jms:jme, ndvel )  :: VD
+    LOGICAL, INTENT(IN) :: mynn_chem_vertmx
 #endif
 
 !  LOCAL  VAR
@@ -812,6 +834,8 @@ CONTAINS
    integer iu_bep,iurb,idiff
    real seamask,thsk,zzz,unew,vnew,tnew,qnew,umom,vmom
    REAL :: z0,z1,z2,w1,w2
+   REAL, DIMENSION( ims:ime, kms:kme, jms:jme ) :: TKE_windfarm ! Yulong add for WLM
+   INTEGER :: ihour, jmonth, jday
 !
 ! FASDAS
 !
@@ -820,6 +844,10 @@ CONTAINS
    REAL                                                           ::   scrp1
 !
 ! END FASDAS
+!
+! To accommodate shared physics
+   character*256 :: errmsg
+   integer :: errflg
 !
 !------------------------------------------------------------------
 !
@@ -951,9 +979,9 @@ CONTAINS
                call wrf_message("WARNING: When using an adaptive time-step the boundary layer"// &
                                 " time-step should be 0 (i.e., equivalent to model time-step).  ")
                call wrf_message("In order to proceed, for boundary layer calculations, the "// &
-                                "boundary layer time-step"// &
-                                 " will be rounded to the nearest minute," )
-                call wrf_message("possibly resulting in innacurate results.")
+                                "boundary layer time-step "// &
+                                "will be rounded to the nearest minute," )
+               call wrf_message("possibly resulting in innacurate results.")
             END IF
             DTBL=bldt*60
          else
@@ -1185,13 +1213,13 @@ CONTAINS
                 PRESENT( hol      ) ) THEN
 !
              CALL ysu(                                              &
-               U3D=u_phytmp,V3D=v_phytmp,TH3D=th_phy,T3D=t_phy      &
+               U3D=u_phytmp,V3D=v_phytmp,T3D=t_phy                  &
               ,QV3D=qv_curr,QC3D=qc_curr,QI3D=qi_curr               &
               ,P3D=p_phy,P3DI=p8w,PI3D=pi_phy                       &
               ,RUBLTEN=rublten,RVBLTEN=rvblten                      &
               ,RTHBLTEN=rthblten,RQVBLTEN=rqvblten                  &
               ,RQCBLTEN=rqcblten,RQIBLTEN=rqiblten                  &
-              ,FLAG_QI=flag_qi                                      &
+              ,FLAG_QI=flag_qi,FLAG_QC=flag_qc                      &
               ,CP=cp,G=g,ROVCP=rcp,RD=r_D,ROVG=rovg                 &
               ,DZ8W=dz8w,XLV=XLV,RV=r_v,PSFC=PSFC                   &
               ,ZNT=znt,UST=ust,HPBL=pblh                            &
@@ -1204,7 +1232,7 @@ CONTAINS
               ,YSU_TOPDOWN_PBLMIX=ysu_topdown_pblmix                &
               ,WSPD=wspd,BR=br,DT=dtbl,KPBL2D=kpbl                  &
               ,EP1=ep_1,EP2=ep_2,KARMAN=karman                      &
-              ,EXCH_H=exch_h,EXCH_M=exch_m,REGIME=regime            &
+              ,EXCH_H=exch_h,EXCH_M=exch_m                          &
               ,RTHRATEN=RTHRATEN                                    &
 ! for multilayer UCM
               ,IDIFF=idiff,FLAG_BEP=flag_bep,FRC_URB2D=frc_urb2d    &
@@ -1216,6 +1244,7 @@ CONTAINS
               ,DL_U_BEP=dl_u_bep,SF_BEP=sf_bep,VL_BEP=vl_bep        &
 ! for grims shallow convection with ysupbl
               ,WSTAR=wstar,DELTA=delta                              &
+              ,errmsg=errmsg,errflg=errflg                          &
               ,IDS=ids,IDE=ide,JDS=jds,JDE=jde,KDS=kds,KDE=kde      &
               ,IMS=ims,IME=ime,JMS=jms,JME=jme,KMS=kms,KME=kme      &
               ,ITS=its,ITE=ite,JTS=jts,JTE=jte,KTS=kts,KTE=kte      &
@@ -1595,7 +1624,7 @@ CONTAINS
 
 #if (EM_CORE==1)
 
-        CASE (MYNNPBLSCHEME2, MYNNPBLSCHEME3)
+        CASE (MYNNPBLSCHEME)
 
            IF ( PRESENT( qv_curr )  .AND. PRESENT( qc_curr )  .AND. &
                 PRESENT( rqvblten ) .AND. PRESENT( rqcblten ) .AND. &
@@ -1603,14 +1632,9 @@ CONTAINS
                 PRESENT( rqniblten ) .AND. PRESENT( qni_curr ) .AND.&
                 PRESENT(qke) .AND. PRESENT(tsq) .AND.               &
                 PRESENT(qsq) .AND. PRESENT(cov) .AND.               &
-                PRESENT(rmol) .AND.                                 &
-                PRESENT(qcg) .AND. PRESENT(ch) .AND.                &
-                PRESENT(grav_settling) .AND.                        &
-                PRESENT(bl_mynn_tkebudget) .AND.                    &
-!ACF,JOE-QKE advection
-                PRESENT(qke_adv) .AND. PRESENT(bl_mynn_tkeadvect) .AND.&
-!ACF,JOE-end
-                PRESENT(vdfg) ) THEN
+                PRESENT(ch) .AND.                                   &
+                PRESENT(tke_budget) .AND. PRESENT(qke_adv) .AND.    &
+                PRESENT(bl_mynn_tkeadvect)  ) THEN
 
               CALL wrf_debug(100,'in MYNNPBL')
 
@@ -1623,82 +1647,89 @@ CONTAINS
               if (pert_mynn .and. multi_perturb == 1) then
                 allocate (qke_tmp(its:ite, kts:kte, jts:jte))
 
-                call Add_multi_perturb_pbl_perturbations (perts_qvapor, perts_qcloud, &
-                  perts_th, perts_tke, pert_mynn_qv, pert_mynn_qc, pert_mynn_t, pert_mynn_qke, &
-                  th_phy, qke, qke_adv, qv_curr, qc_curr, bl_mynn_tkeadvect, qke_tmp, its, ite, jts, jte, &
+                call Add_multi_perturb_pbl_perturbations (               &
+                  perts_qvapor, perts_qcloud, perts_th, perts_tke,       &
+                  pert_mynn_qv, pert_mynn_qc, pert_mynn_t, pert_mynn_qke,&
+                  th_phy, qke, qke_adv, qv_curr, qc_curr,                &
+                  bl_mynn_tkeadvect, qke_tmp, its, ite, jts, jte,        &
                   ims, ime, jms, jme, kms, kme, kts, kte)
               end if
 
-              CALL  mynn_bl_driver(&
+              CALL mynnedmf_driver(                                      &
                    &initflag=initflag,restart=restart,cycling=cycling,   &
-                   &grav_settling=grav_settling,                         &
-                   &delt=dtbl,dz=dz8w,dx=dx,znt=znt,                     &
+                   &delt=dtbl,dz=dz8w,dxc=dx,znt=znt,                    &
                    &u=u_phy,v=v_phy,w=w,th=th_phy,qv=qv_curr,            &
-                   &qc=qc_curr,qi=qi_curr,                               &
+                   &qc=qc_curr,qi=qi_curr,qs=qs_curr,                    &
                    &qnc=qnc_curr,qni=qni_curr,                           &
                    &QNWFA=qnwfa_curr,QNIFA=qnifa_curr,QNBCA=qnbca_curr,  &
+!                   &ozone=ozone,                                         &
                    &p=p_phy,exner=pi_phy,rho=rho,T3D=t_phy,              &
-                   &xland=xland,ts=tsk,qsfc=qsfc,qcg=qcg,ps=psfc,        &
-                   &ust=ust,ch=ch,hfx=hfx,qfx=qfx,rmol=rmol,wspd=wspd,   &
+                   &xland=xland,ts=tsk,qsfc=qsfc,ps=psfc,                &
+                   &ust=ust,ch=ch,hfx=hfx,qfx=qfx,wspd=wspd,             &
                    &uoce=uoce,voce=voce,                                 & !Ocean currents
-                   &vdfg=vdfg,                                           & !Katata -added
-                   &Qke=qke,Sh3d=Sh3d,                                   &
-                   &qke_adv=qke_adv,bl_mynn_tkeadvect=bl_mynn_tkeadvect, &
+                   &Qke=qke,qke_adv=qke_adv,Sh3d=Sh3d,Sm3d=Sm3d,         &
 #if (WRF_CHEM == 1)
-                   &chem3d=chem,vd3d=vd,nchem=nchem,kdvel=kdvel,         & ! WA 7/31/15
+                   &mix_chem=mynn_chem_vertmx,                           &
+                   &chem3d=chem,vd3d=vd,nchem=nchem,kdvel=kdvel,         &
                    &ndvel=ndvel,num_vert_mix=num_vert_mix,               &
+!                   &FRP_MEAN=FRP_MEAN,EMIS_ANT_NO=EMIS_ANT_NO,           & !to be included soon
+!                   &fire_turb=enh_vermix,                                & !to be included soon
 #endif
                    &Tsq=tsq,Qsq=qsq,Cov=cov,                             &
                    &RUBLTEN=rublten,RVBLTEN=rvblten,RTHBLTEN=rthblten,   &
                    &RQVBLTEN=rqvblten,RQCBLTEN=rqcblten,RQIBLTEN=rqiblten,&
                    &RQNCBLTEN=rqncblten,RQNIBLTEN=rqniblten,             &
+                   &RQSBLTEN=rqsblten,                                   &
                    &RQNWFABLTEN=rqnwfablten,RQNIFABLTEN=rqnifablten,     &
                    &RQNBCABLTEN=rqnbcablten,                             &
+!                   &Ro3BLTEN=ro3blten,                                   &
                    &EXCH_H=exch_h,EXCH_M=exch_m,                         &
-                   &pblh=pblh,KPBL=KPBL                                  &
-                   &,el_pbl=el_pbl                                       &
-                   &,dqke=dqke                                           &
-                   &,qWT=qWT,qSHEAR=qSHEAR,qBUOY=qBUOY,qDISS=qDISS       &
-                   &,WSTAR=wstar,DELTA=delta                             & ! for grims shallow-cu
-                   &,bl_mynn_tkebudget=bl_mynn_tkebudget                 &
-                   &,bl_mynn_cloudpdf=bl_mynn_cloudpdf                   &
-                   &,bl_mynn_mixlength=bl_mynn_mixlength                 &
-                   &,icloud_bl=icloud_bl,qc_bl=qc_bl,qi_bl=qi_bl         &
-                   &,cldfra_bl=cldfra_bl                                 &
-                   &,bl_mynn_edmf=bl_mynn_edmf                           &
-                   &,bl_mynn_edmf_mom=bl_mynn_edmf_mom                   &
-                   &,bl_mynn_edmf_tke=bl_mynn_edmf_tke                   &
-                   &,bl_mynn_mixscalars=bl_mynn_mixscalars               &
-                   &,bl_mynn_output=bl_mynn_output                       &
-                   &,bl_mynn_cloudmix=bl_mynn_cloudmix                   &
-                   &,bl_mynn_mixqt=bl_mynn_mixqt                         &
-                   &,edmf_a=edmf_a,edmf_w=edmf_w,edmf_qt=edmf_qt         &
-                   &,edmf_thl=edmf_thl,edmf_ent=edmf_ent,edmf_qc=edmf_qc &
-                   &,sub_thl3D=sub_thl3D,sub_sqv3D=sub_sqv3D             &                                                                               
-                   &,det_thl3D=det_thl3D,det_sqv3D=det_sqv3D             &
-                   &,nupdraft=nupdraft,maxMF=maxMF                       &
-                   &,ktop_plume=ktop_plume                               &
-                   &,spp_pbl=spp_pbl,pattern_spp_pbl=pattern_spp_pbl     &
-                   &,RTHRATEN=RTHRATEN                                   &
-                   &,FLAG_QC=flag_qc,FLAG_QI=flag_qi                     &
-                   &,FLAG_QNC=flag_qnc,FLAG_QNI=flag_qni                 &
-                   &,FLAG_QNWFA=flag_qnwfa,FLAG_QNIFA=flag_qnifa         &
-                   &,FLAG_QNBCA=flag_qnbca                               &
-                   ,IDS=ids,IDE=ide,JDS=jds,JDE=jde,KDS=kds,KDE=kde      &
-                   ,IMS=ims,IME=ime,JMS=jms,JME=jme,KMS=kms,KME=kme      &
-                   ,ITS=its,ITE=ite,JTS=jts,JTE=jte,KTS=kts,KTE=kte      &
-                   )
+                   &pblh=pblh,KPBL=KPBL,                                 &
+                   &el_pbl=el_pbl,                                       &
+                   &dqke=dqke,                                           &
+                   &qWT=qWT,qSHEAR=qSHEAR,qBUOY=qBUOY,qDISS=qDISS,       &
+                   &qc_bl=qc_bl,qi_bl=qi_bl,cldfra_bl=cldfra_bl,         &
+                   &edmf_a=edmf_a,edmf_w=edmf_w,edmf_qt=edmf_qt,         &
+                   &edmf_thl=edmf_thl,edmf_ent=edmf_ent,edmf_qc=edmf_qc, &
+                   &sub_thl3D=sub_thl3D,sub_sqv3D=sub_sqv3D,             &
+                   &det_thl3D=det_thl3D,det_sqv3D=det_sqv3D,             &
+                   &maxwidth=maxwidth,maxMF=maxMF,                       &
+                   &ztop_plume=ztop_plume,                               &
+                   &RTHRATEN=RTHRATEN,                                   &
+                   &bl_mynn_tkeadvect=bl_mynn_tkeadvect,                 &
+                   &tke_budget=tke_budget,                               &
+                   &bl_mynn_cloudpdf=bl_mynn_cloudpdf,                   &
+                   &bl_mynn_mixlength=bl_mynn_mixlength,                 &
+                   &icloud_bl=icloud_bl,                                 &
+                   &bl_mynn_edmf=bl_mynn_edmf,                           &
+                   &bl_mynn_edmf_mom=bl_mynn_edmf_mom,                   &
+                   &bl_mynn_edmf_tke=bl_mynn_edmf_tke,                   &
+                   &bl_mynn_mixscalars=bl_mynn_mixscalars,               &
+                   &bl_mynn_output=bl_mynn_output,                       &
+                   &bl_mynn_cloudmix=bl_mynn_cloudmix,                   &
+                   &bl_mynn_mixqt=bl_mynn_mixqt,                         &
+                   &bl_mynn_closure=bl_mynn_closure,                     &
+                   &spp_pbl=spp_pbl,pattern_spp_pbl=pattern_spp_pbl,     &
+                   &FLAG_QC=flag_qc,FLAG_QI=flag_qi,FLAG_QS=flag_qs,     &
+                   &FLAG_QNC=flag_qnc,FLAG_QNI=flag_qni,                 &
+                   &FLAG_QNWFA=flag_qnwfa,FLAG_QNIFA=flag_qnifa,         &
+                   &FLAG_QNBCA=flag_qnbca,                               &
+                   &IDS=ids,IDE=ide,JDS=jds,JDE=jde,KDS=kds,KDE=kde,     &
+                   &IMS=ims,IME=ime,JMS=jms,JME=jme,KMS=kms,KME=kme,     &
+                   &ITS=its,ITE=ite,JTS=jts,JTE=jte,KTS=kts,KTE=kte      )
 
               if (pert_mynn .and. multi_perturb == 1) then
-                call Remove_multi_perturb_pbl_perturbations (perts_qvapor, perts_qcloud, &
-                  perts_th, perts_tke, pert_mynn_qv, pert_mynn_qc, pert_mynn_t, pert_mynn_qke, &
-                  th_phy, qke, qke_adv, qv_curr, qc_curr, bl_mynn_tkeadvect, qke_tmp, its, ite, jts, jte, &
+                call Remove_multi_perturb_pbl_perturbations (            &
+                  perts_qvapor, perts_qcloud, perts_th, perts_tke,       &
+                  pert_mynn_qv, pert_mynn_qc, pert_mynn_t, pert_mynn_qke,&
+                  th_phy, qke, qke_adv, qv_curr, qc_curr,                &
+                  bl_mynn_tkeadvect, qke_tmp, its, ite, jts, jte,        &
                   ims, ime, jms, jme, kms, kme, kts, kte)
 
                   deallocate (qke_tmp)
               end if
            ELSE
-               WRITE ( message , FMT = '(A,20(L1,1X))' )            &
+               WRITE ( message , FMT = '(A,16(L1,1X))' )            &
                  'present: '//                                      &
                  'qv_curr, '//                                      &
                  'qc_curr, '//                                      &
@@ -1712,14 +1743,10 @@ CONTAINS
                  'tsq, '//                                          &
                  'qsq, '//                                          &
                  'cov, '//                                          &
-                 'rmol, '//                                         &
-                 'qcg, '//                                          &
                  'ch, '//                                           &
-                 'grav_settling, '//                                &
-                 'bl_mynn_tkebudget, '//                            &
+                 'tke_budget, '//                                   &
                  'qke_adv, '//                                      &
-                 'bl_mynn_tkeadvect, '//                            &
-                 'vdfg = ' ,                                        &
+                 'bl_mynn_tkeadvect ' ,                             &
                   PRESENT( qv_curr ) ,                              &
                   PRESENT( qc_curr ) ,                              &
                   PRESENT( qi_curr ) ,                              &
@@ -1732,14 +1759,10 @@ CONTAINS
                   PRESENT( tsq      ) ,                             &
                   PRESENT( qsq      ) ,                             &
                   PRESENT( cov      ) ,                             &
-                  PRESENT( rmol     ) ,                             &
-                  PRESENT( qcg      ) ,                             &
                   PRESENT( ch       ) ,                             &
-                  PRESENT( grav_settling),                          &
-                  PRESENT( bl_mynn_tkebudget) ,                     &
+                  PRESENT( tke_budget) ,                            &
                   PRESENT( qke_adv  ) ,                             &
-                  PRESENT( bl_mynn_tkeadvect) ,                     &
-                  PRESENT( vdfg )
+                  PRESENT( bl_mynn_tkeadvect)
                CALL wrf_debug(0,message)
               CALL wrf_error_fatal('Lack arguments to call MYNN pbl')
            ENDIF
@@ -1805,7 +1828,7 @@ CONTAINS
                    PRESENT( qi_curr )                            .AND. &
                    PRESENT( rqvblten ) .AND. PRESENT( rqcblten ) .AND. &
                    PRESENT( rqiblten )                           .AND. &
-                   PRESENT( pep )                                .AND. &
+                   PRESENT( pek )      .AND. PRESENT( pep)       .AND. &
                    PRESENT( pek_adv )  .AND. PRESENT( pep_adv ) ) THEN
 
                 CALL wrf_debug(100,'in EEPSPBL')
@@ -1814,7 +1837,8 @@ CONTAINS
                    U3D=u_phytmp,V3D=v_phytmp,T3D=t_phy                  &
                   ,QV3D=qv_curr,QC3D=qc_curr,QI3D=qi_curr               &
                   ,QR3D=qr_curr,QS3D=qs_curr,QG3D=qg_curr               &
-                  ,P3D=p_phy,PI3D=pi_phy,PEK=tke_pbl,PEP=pep            &
+                  ,P3D=p_phy,PI3D=pi_phy,PEK=pek,PEP=pep                &
+                  ,RHO3D=rho,RTHRATEN=rthraten                          &
                   ,RUBLTEN=rublten,RVBLTEN=rvblten                      &
                   ,RTHBLTEN=rthblten,RQVBLTEN=rqvblten                  &
                   ,RQCBLTEN=rqcblten,RQIBLTEN=rqiblten,KPBL=kpbl        &
@@ -1844,6 +1868,39 @@ CONTAINS
                CALL wrf_debug(0,message)
                CALL wrf_error_fatal('Lack arguments to call EEPS pbl')
            ENDIF
+
+
+               CASE (KEPSSCHEME)
+
+             CALL wrf_debug(100,'in keps')
+             CALL KEPS(TSK=tsk,MOL=mol,XTIME=itimestep,FRC_URB2D=frc_urb2d            &
+              , FLAG_BEP=flag_bep  &
+              ,DZ8W=dz8w,DT=dt,U_PHY=u_phytmp                                  &
+              ,V_PHY=v_phytmp,TH_PHY=th_phy                                    &
+              ,PI_PHY=pi_phy,RTHRATEN=RTHRATEN,P8W=p8w                         &
+              ,RHO=rho,QV_CURR=qv_curr,QC_CURR=qc_curr,HFX=hfx                 &
+              ,QFX=qfx,USTAR=ust,CP=cp,G=g                                     &
+              ,RUBLTEN=rublten,RVBLTEN=rvblten,RTHBLTEN=rthblten               &
+              ,RQVBLTEN=rqvblten,RQCBLTEN=rqcblten                             &
+              ,TKE_PBL=tke_pbl,DISS_PBL=diss_pbl,TPE_PBL=tpe_pbl               &
+              ,TKE_ADV=tke_adv,DISS_ADV=diss_adv,TPE_ADV=tpe_adv               &
+              ,PR_PBL=pr_pbl                                                   &
+              ,WU=wu_tur,WV=wv_tur,WT=wt_tur,WQ=wq_tur                         &
+              ,EXCH_H=exch_h,EXCH_M=exch_m,PBLH=pblh                           &
+              ,A_U_BEP=a_u_bep,A_V_BEP=a_v_bep,A_T_BEP=a_t_bep                 &
+              ,A_Q_BEP=a_q_bep                                                 &
+              ,B_U_BEP=b_u_bep,B_V_BEP=b_v_bep                                 &
+              ,B_T_BEP=b_t_bep                                                 &
+              ,B_Q_BEP=b_q_bep                                                 &
+              ,B_E_BEP=b_e_bep                                                 &
+              ,SF_BEP=sf_bep,VL_BEP=vl_bep                                     &
+              ,BR=br,ZNT=znt                                                   &
+              ,PSIM=fm,PSIH=fhh                                             &
+              ,IDS=ids,IDE=ide,JDS=jds,JDE=jde,KDS=kds,KDE=kde                 &
+              ,IMS=ims,IME=ime,JMS=jms,JME=jme,KMS=kms,KME=kme                 &
+              ,ITS=its,ITE=ite,JTS=jts,JTE=jte,KTS=kts,KTE=kte  )
+
+
 
         CASE (BOULACSCHEME)
 
@@ -2024,6 +2081,47 @@ CONTAINS
                      CALL wrf_error_fatal('Lack arguments to call turbine_drag')
                   ENDIF
 
+      ! Yulong add new wind farm schemes with wind turbine loss effect
+      CASE (mavscheme)
+                  IF (PRESENT(id) .AND.                                  &
+                     PRESENT(z_at_w) ) THEN
+                     CALL wrf_debug(100,'in phys/module_wind_mav.F')
+                     CALL dragforce_mav(itimestep                     &
+                     &,ID=id                                             &
+                     &,Z_AT_W=z_at_w,z_at_m=z,u=u_phy,v=v_phy            &
+                     &,DX=dx,DZ=dz8w,DT=dt                               &
+                     &,TKE=TKE_windfarm                                  &
+                     &,DU=rublten,DV=rvblten                             &
+                     &,WINDFARM_OPT=windfarm_opt,POWER=power             &
+                     &,windfarm_wake_model=windfarm_wake_model           &
+                     &,windfarm_overlap_method=windfarm_overlap_method   &
+                     &,xland=xland                                       &
+                     &,cosa=cosa,sina=sina                               &
+                     &,IDS=ids,IDE=ide,JDS=jds,JDE=jde,KDS=kds,KDE=kde   &
+                     &,IMS=ims,IME=ime,JMS=jms,JME=jme,KMS=kms,KME=kme   &
+                     &,ITS=its,ITE=ite,JTS=jts,JTE=jte,KTS=kts,KTE=kte   &
+                     &)
+
+                     IF (bl_mynn_tkeadvect) THEN
+                        QKE = QKE + 2.*TKE_windfarm
+                        qke_adv=qke
+                     ENDIF
+
+                  ELSE
+                     WRITE ( message , FMT = '(A,6(L1,1X))' )           &
+                     'present: '//                                      &
+                     'ID, '//                                           &
+                     'z_at_w, '//                                       &
+                     'xlat_u, '//                                       &
+                     'xlong_u, '//                                      &
+                     'xlat_v, '//                                       &
+                     'xlong_v = ' ,                                     &
+                      PRESENT( id ) ,                                   &
+                      PRESENT( z_at_w )
+                     CALL wrf_debug(0,message)
+                     CALL wrf_error_fatal('Lack arguments to call dragforce_mav')
+                  ENDIF                 
+
    END SELECT windfarm_select
 #endif
 
@@ -2045,7 +2143,8 @@ CONTAINS
               ,ZNU=znu,ZNW=znw,P_TOP=p_top                          &
               ,CP=cp,G=g,RD=r_d                                     &
               ,RV=r_v,EP1=ep_1,PI=3.141592653                       &
-              ,DT=dtbl,DX=dx,KPBL2D=kpbl,ITIMESTEP=itimestep        &
+              ,DT=dtbl,DX=dx2d,KPBL2D=kpbl,ITIMESTEP=itimestep      &
+              ,errmsg=errmsg,errflg=errflg                          &
               ,IDS=ids,IDE=ide,JDS=jds,JDE=jde,KDS=kds,KDE=kde      &
               ,IMS=ims,IME=ime,JMS=jms,JME=jme,KMS=kms,KME=kme      &
               ,ITS=its,ITE=ite,JTS=jts,JTE=jte,KTS=kts,KTE=kte      )
@@ -2165,6 +2264,17 @@ CONTAINS
               ,IMS=ims,IME=ime,JMS=jms,JME=jme,KMS=kms,KME=kme        &
               ,ITS=its,ITE=ite,JTS=jts,JTE=jte,KTS=kts,KTE=kte)
           ENDIF
+
+     IF (distributed_ahe_opt == 1) THEN
+       call cal_mon_day(julday, julyr, jmonth, jday)
+       ihour = (jmonth - 1) * 24 + MOD(INT(gmt + xtime / 60.0), 24)
+       DO j = jts, jte
+       DO i = its, ite
+         ! Volumetric heat capacity of air = 1200 J/(K m3)
+         RTHBLTEN(i, 1, j) = RTHBLTEN(i, 1, j) + ahe(i, ihour, j) / 1200 / DZ8W(i, 1, j)
+       END DO
+       END DO
+     END IF
 
    ENDDO
    !$OMP END PARALLEL DO
@@ -2725,17 +2835,5 @@ CONTAINS
         end subroutine invert
 
 ! ===6=8===============================================================72
-
-
-
-
-
-
-
-
-
-
-
-
 
 END MODULE module_pbl_driver

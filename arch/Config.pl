@@ -13,6 +13,7 @@ $sw_perl_path = perl ;
 $sw_netcdf_path = "" ;
 $sw_pnetcdf_path = "" ;
 $sw_netcdfpar_path = "" ;
+$sw_adios2_path = "" ;
 $sw_hdf5_path=""; 
 $sw_phdf5_path=""; 
 $sw_jasperlib_path=""; 
@@ -24,6 +25,7 @@ $sw_ldflags="";
 $sw_compileflags=""; 
 $sw_opt_level=""; 
 $sw_rwordsize="\$\(NATIVE_RWORDSIZE\)";
+$sw_promotion="";
 $sw_rttov_flag = "" ;
 $sw_rttov_inc = "" ;
 $sw_rttov_path = "" ;
@@ -48,8 +50,9 @@ $sw_usenetcdf = "" ;
 $sw_time = "" ;          # name of a timer to time fortran compiles, e.g. timex or time
 $sw_ifort_r8 = 0 ;
 $sw_hdf5 = "-lhdf5_hl -lhdf5";
+$sw_hdf5_hl_fortran="-lhdf5_hl_fortran";
 $sw_zlib = "-lz";
-$sw_dep_lib_path = "";
+$sw_netcdf4_dep_lib = "";
 $sw_gpfs_path = "";
 $sw_gpfs_lib  = "-lgpfs";
 $sw_curl_path = "";
@@ -68,10 +71,10 @@ while ( substr( $ARGV[0], 0, 1 ) eq "-" )
   {
     $sw_netcdf_path = substr( $ARGV[0], 8 ) ;
   }
-  if ( substr( $ARGV[0], 1, 13 ) eq "dep_lib_path=" )
+  if ( substr( $ARGV[0], 1, 16 ) eq "netcdf4_dep_lib=" )
   {
-    $sw_dep_lib_path = substr( $ARGV[0], 14 ) ;
-    $sw_dep_lib_path =~ s/\r|\n/ /g ;
+    $sw_netcdf4_dep_lib = substr( $ARGV[0], 17 ) ;
+    $sw_netcdf4_dep_lib =~ s/\r|\n/ /g ;
   }
   if ( substr( $ARGV[0], 1, 5 ) eq "gpfs=" )
   {
@@ -102,6 +105,10 @@ while ( substr( $ARGV[0], 0, 1 ) eq "-" )
   if ( substr( $ARGV[0], 1, 10 ) eq "netcdfpar=" )
   {
     $sw_netcdfpar_path = substr( $ARGV[0], 11 ) ;
+  }
+  if ( substr( $ARGV[0], 1, 7 ) eq "adios2=" )
+  {
+    $sw_adios2_path = substr( $ARGV[0], 8 ) ;
   }
   if ( substr( $ARGV[0], 1, 5 ) eq "hdf5=" )
   {
@@ -222,6 +229,10 @@ while ( substr( $ARGV[0], 0, 1 ) eq "-" )
   {
     $sw_config_line=substr( $ARGV[0], 13 ) ;
   }
+  if ( substr( $ARGV[0], 1, 6 ) eq "rword=" )
+  {
+    $sw_rwordsize=substr( $ARGV[0], 7 ) ;
+  }
   shift @ARGV ;
  }
 
@@ -310,6 +321,10 @@ while ( substr( $ARGV[0], 0, 1 ) eq "-" )
    }
 
  $sw_rwordsize = "8" if ( $sw_wrfplus_core eq "-DWRFPLUS=1" );
+ if ( $sw_rwordsize eq "8" )
+ {
+   $sw_promotion = "-DDOUBLE_PRECISION" ;
+ }
 
 # A separately-installed ESMF library is required to build the ESMF 
 # implementation of WRF IOAPI in external/io_esmf.  This is needed 
@@ -342,6 +357,15 @@ while ( substr( $ARGV[0], 0, 1 ) eq "-" )
 # collisions at link time.)
 if ( $ENV{WRF_CTSM_MKFILE} ) {
    $sw_ctsm_mkfile_path = $ENV{WRF_CTSM_MKFILE};
+}
+
+if ( $sw_hdf5_path ) {
+  opendir(my $dh, "$sw_hdf5_path/lib");
+  ($hl) = grep(/hdf5hl_fortran/i, readdir $dh);
+  closedir($dh);
+  if ($hl ne "") {
+    $sw_hdf5_hl_fortran="-lhdf5hl_fortran";
+  }
 }
 
 # parse the configure.wrf file
@@ -448,6 +472,7 @@ if ( $response == 2 || $response == 3 ) {
 } else {
   $sw_terrain_and_landuse =" -DLANDREAD_STUB=1" ;
 } 
+
 open CONFIGURE_DEFAULTS, "cat ./arch/configure.defaults |"  ;
 $latchon = 0 ;
 while ( <CONFIGURE_DEFAULTS> )
@@ -612,11 +637,13 @@ while ( <CONFIGURE_DEFAULTS> )
     $_ =~ s/CONFIGURE_NETCDF_PATH/$sw_netcdf_path/g ;
     $_ =~ s/CONFIGURE_PNETCDF_PATH/$sw_pnetcdf_path/g ;
     $_ =~ s/CONFIGURE_NETCDFPAR_PATH/$sw_netcdfpar_path/g ;
+    $_ =~ s/CONFIGURE_ADIOS2_PATH/$sw_adios2_path/g ;
     $_ =~ s/CONFIGURE_HDF5_PATH/$sw_hdf5_path/g ;
     $_ =~ s/CONFIGURE_PHDF5_PATH/$sw_phdf5_path/g ;
     $_ =~ s/CONFIGURE_LDFLAGS/$sw_ldflags/g ;
     $_ =~ s/CONFIGURE_COMPILEFLAGS/$sw_compileflags/g ;
     $_ =~ s/CONFIGURE_RWORDSIZE/$sw_rwordsize/g ;
+    $_ =~ s/CONFIGURE_PROMOTION/$sw_promotion/g ;
     $_ =~ s/CONFIGURE_FC/$sw_time $sw_fc/g ;
     $_ =~ s/CONFIGURE_CC/$sw_cc/g ;
     $_ =~ s/CONFIGURE_COMMS_LIB/$sw_comms_lib/g ;
@@ -702,8 +729,31 @@ while ( <CONFIGURE_DEFAULTS> )
 	$_ =~ s:CONFIGURE_PNETCDF_LIB_PATH::g ;
 	 }
 
+    if ( $sw_adios2_path ) 
+      { $_ =~ s/CONFIGURE_WRFIO_ADIOS2/wrfio_adios2/g ; 
+        $_ =~ s:CONFIGURE_ADIOS2_FLAG:-DADIOS2: ;
+        if ( -d "$sw_adios2_path/lib" )
+          {
+            $adios2_libdir = "$sw_adios2_path/lib" ;
+          }
+        elsif ( -d "$sw_adios2_path/lib64" )
+          {
+            $adios2_libdir = "$sw_adios2_path/lib64" ;
+          }
+        else
+          {
+            die "ADIOS2 environment variable was set, but neither $sw_adios2_path/lib nor $sw_adios2_path/lib64 were found." ;
+          }
+        $_ =~ s:CONFIGURE_ADIOS2_LIB_PATH:-L\$\(WRF_SRC_ROOT_DIR\)/external/io_adios2 -lwrfio_adios2 -L$adios2_libdir -ladios2_fortran_mpi -ladios2_fortran:;
+      }
+    else                   
+      { $_ =~ s/CONFIGURE_WRFIO_ADIOS2//g ;
+	      $_ =~ s:CONFIGURE_ADIOS2_FLAG::g ;
+	      $_ =~ s:CONFIGURE_ADIOS2_LIB_PATH::g ;
+      }
+
     if ( $sw_hdf5_path ) 
-      { $_ =~ s:CONFIGURE_HDF5_LIB_PATH:-L$sw_hdf5_path/lib -lhdf5hl_fortran -lhdf5_hl -lhdf5_fortran -lhdf5 -lm -lz: ;
+      { $_ =~ s:CONFIGURE_HDF5_LIB_PATH:-L$sw_hdf5_path/lib $sw_hdf5_hl_fortran -lhdf5_hl -lhdf5_fortran -lhdf5 -lm -lz: ;
         $_ =~ s:CONFIGURE_HDF5_FLAG:-DHDF5: ;
          }
     else
@@ -1010,7 +1060,7 @@ while ( <ARCH_PREAMBLE> )
   $_ =~ s/CONFIGURE_CONFIG_NUM/Compiler choice: $response_opt/g ;
   $_ =~ s/CONFIGURE_CONFIG_NEST/Nesting option: $response_nesting/g ;
 
-  $_ =~ s/CONFIGURE_DEP_LIB_PATH/$sw_dep_lib_path/g ;
+  $_ =~ s/CONFIGURE_NETCDF4_DEP_LIB/$sw_netcdf4_dep_lib/g ;
 
     $_ =~ s/CONFIGURE_COMMS_LIB/$sw_comms_lib/g ;
     if ( $sw_os ne "CYGWIN_NT" ) {
@@ -1067,8 +1117,31 @@ while ( <ARCH_PREAMBLE> )
 	$_ =~ s:CONFIGURE_PNETCDF_LIB_PATH::g ;
 	 }
 
+    if ( $sw_adios2_path ) 
+      { $_ =~ s/CONFIGURE_WRFIO_ADIOS2/wrfio_adios2/g ; 
+        $_ =~ s:CONFIGURE_ADIOS2_FLAG:-DADIOS2: ;
+        if ( -d "$sw_adios2_path/lib" )
+          {
+            $adios2_libdir = "$sw_adios2_path/lib" ;
+          }
+        elsif ( -d "$sw_adios2_path/lib64" )
+          {
+            $adios2_libdir = "$sw_adios2_path/lib64" ;
+          }
+        else
+          {
+            die "ADIOS2 environment variable was set, but neither $sw_adios2_path/lib nor $sw_adios2_path/lib64 were found." ;
+          }
+        $_ =~ s:CONFIGURE_ADIOS2_LIB_PATH:-L\$\(WRF_SRC_ROOT_DIR\)/external/io_adios2 -lwrfio_adios2 -L$adios2_libdir -ladios2_fortran_mpi -ladios2_fortran:;
+      }
+    else                   
+      { $_ =~ s/CONFIGURE_WRFIO_ADIOS2//g ;
+	      $_ =~ s:CONFIGURE_ADIOS2_FLAG::g ;
+	      $_ =~ s:CONFIGURE_ADIOS2_LIB_PATH::g ;
+      }
+
     if ( $sw_hdf5_path )
-      { $_ =~ s:CONFIGURE_HDF5_LIB_PATH:-L$sw_hdf5_path/lib -lhdf5hl_fortran -lhdf5_hl -lhdf5_fortran -lhdf5 -lm -lz: ;
+      { $_ =~ s:CONFIGURE_HDF5_LIB_PATH:-L$sw_hdf5_path/lib $sw_hdf5_hl_fortran -lhdf5_hl -lhdf5_fortran -lhdf5 -lm -lz: ;
         $_ =~ s:CONFIGURE_HDF5_FLAG:-DHDF5: ;
          }
     else
@@ -1117,7 +1190,7 @@ while ( <ARCH_PREAMBLE> )
           $_ .= " " . $sw_curl_lib . "\n" ;
         }
     }
-  if ( $sw_dep_lib_path ne "" )
+  if ( $sw_netcdf4_dep_lib ne "" )
     { if (/^HDF5.*=/)
         { $_  =~ s/\r|\n//g;
           $_ .= " " . $sw_hdf5 . "\n" ;
@@ -1147,5 +1220,4 @@ close CONFIGURE_WRF ;
 
 printf "Configuration successful! \n" ;
 printf "------------------------------------------------------------------------\n" ;
-
 

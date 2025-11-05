@@ -161,6 +161,8 @@ module module_radiance
       integer, pointer   :: iuse (:)      ! usage flag (-1: not use) from radiance info file
       real   , pointer   :: error(:)      ! error Standard Deviation from radiance info file
       real   , pointer   :: error_cld(:)  ! error Standard Deviation for cloudy radiance from radiance info file
+      real   , pointer   :: error_cld_y(:)  ! error Standard Deviation for cloudy radiance from radiance info file, for ABI
+      real   , pointer   :: error_cld_x(:)  ! error Standard Deviation for cloudy radiance from radiance info file, for ABI
       real   , pointer   :: polar(:)      ! polarisation (0:ver; 1:hori) from radiance info file
       real   , pointer   :: error_factor(:) ! error tuning factor ! from error tuning file
      ! new air mass bias correction coefs.
@@ -169,6 +171,10 @@ module module_radiance
       real   , pointer   :: bcoef(:,:)   ! airmass predictor bias coefficients
       real   , pointer   :: bcoef0(:)    ! airmass constant coefficient
       real   , pointer   :: error_std(:) ! error standard deviation
+      real   , pointer   :: BTLim(:)     ! for all-sky radiances, "BTLim" for each channel (Harnish et al. 2016)
+      real   , pointer   :: ca1(:)       ! for all-sky radiances, symmetric cloud amount below which we set obs error to clear-sky obs error.
+      real   , pointer   :: ca2(:)       ! for all-sky radiances, symmetric cloud amount above which we set obs error to fully cloudy obs error.
+      real   , pointer   :: clearSkyBias(:) ! for all-sky radiances, bias correction determined offline based on only clear pixels.
    end type satinfo_type
 
    type (satinfo_type), pointer :: satinfo(:)
